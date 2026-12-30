@@ -120,7 +120,7 @@ try {
         }
     }
 
-    $intelNodes = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPDeviceID LIKE 'ACPI\INT33FE%'" -OperationTimeoutSec 10 -ErrorAction Stop)
+    $intelNodes = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPDeviceID LIKE 'ACPI\\INT33FE%'" -OperationTimeoutSec 10 -ErrorAction Stop)
     $intelNodes = @($intelNodes | Where-Object { $_.PNPDeviceID -match '^ACPI\\INT33FE(\\|$)' })
     Write-Log ('Exact ACPI\INT33FE devices found: ' + $intelNodes.Count)
 
@@ -164,7 +164,8 @@ try {
         foreach ($node in $intelNodes) {
             $instanceId = [string]$node.PNPDeviceID
             $current = Get-InstalledDriverInfo -InstanceId $instanceId
-            $currentDevice = Get-CimInstance -ClassName Win32_PnPEntity -Filter ("PNPDeviceID = '" + $instanceId.Replace("'","''") + "'") -OperationTimeoutSec 8 -ErrorAction SilentlyContinue
+            $escapedInstanceId = $instanceId.Replace('\','\\').Replace("'","\'")
+            $currentDevice = Get-CimInstance -ClassName Win32_PnPEntity -Filter ("PNPDeviceID = '" + $escapedInstanceId + "'") -OperationTimeoutSec 8 -ErrorAction SilentlyContinue
             $problemCode = 'unknown'
             if ($null -ne $currentDevice) {
                 $problemCode = [string]$currentDevice.ConfigManagerErrorCode
