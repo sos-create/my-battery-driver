@@ -1,0 +1,30 @@
+name: Inspect official Irbis NB64 driver archive
+
+on:
+  push:
+    branches:
+      - nb64-driver-investigation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Inspect official NB64 package
+        shell: pwsh
+        run: |
+          .\driver\Inspect-IrbisNB64-Package.ps1
+
+      - name: Upload inspection report and candidate driver packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: IRBIS-NB64-OEM-Driver-Inspection
+          path: nb64-investigation/
+          if-no-files-found: error
+          compression-level: 6
