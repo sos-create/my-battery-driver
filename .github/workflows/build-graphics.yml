@@ -93,6 +93,17 @@ jobs:
           }
           Write-Host "PASS: Windows accepted the trimmed Intel INF/CAT and all files it references."
 
+      - name: Test Windows component interactions
+        shell: pwsh
+        run: |
+          $params = @{}
+          if ("${{ matrix.platform }}" -eq "x64") {
+            $params.ExpectedDriverInf = @("igdlh64.inf")
+            $params.ExpectedHardwareId = @("PCI\VEN_8086&DEV_22B0")
+          }
+          & "$env:GITHUB_WORKSPACE\tests\Test-Windows-Components.ps1" @params
+          if ($LASTEXITCODE -ne 0) { throw "Windows component integration checks failed." }
+
       - name: Build lightweight native display control (no external runtime)
         shell: pwsh
         run: |
