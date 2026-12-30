@@ -16,6 +16,32 @@ function Write-Log {
     Write-Host $line
 }
 
+
+function Set-OptionalServiceManual {
+    param([Parameter(Mandatory = $true)][string]$ServiceName)
+    try {
+        $filterName = $ServiceName.Replace("'","''")
+        $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $filterName + "'") -ErrorAction SilentlyContinue
+        if ($null -eq $service) {
+            Write-Log ("OPTIONAL SERVICE NOT PRESENT: " + $ServiceName)
+            return
+        }
+        # Leave disabled services disabled; never stop a service that is running.
+        if ($service.StartMode -notin @('Auto','Automatic')) {
+            Write-Log ("OPTIONAL SERVICE UNCHANGED: {0}; StartMode={1}; State={2}" -f $ServiceName,$service.StartMode,$service.State)
+            return
+        }
+        Set-Service -Name $ServiceName -StartupType Manual -ErrorAction Stop
+        $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $filterName + "'") -ErrorAction SilentlyContinue
+        if ($null -ne $after) {
+            Write-Log ("OPTIONAL SERVICE SET TO MANUAL: {0}; StartMode={1}; State={2}" -f $ServiceName,$after.StartMode,$after.State)
+        }
+    }
+    catch {
+        Write-Log ("OPTIONAL SERVICE WARNING: {0}; {1}" -f $ServiceName,$_.Exception.Message)
+    }
+}
+
 function Invoke-Native {
     param([string]$FilePath,[string[]]$Arguments,[int]$TimeoutSeconds = 120)
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
@@ -151,6 +177,11 @@ try {
     if ($intelBound.Count -eq 0) {
         throw 'The INF was accepted into Windows, but Intel 20.19.15.5171 (or newer Intel driver) is not bound to the GPU. The old driver was not removed; inspect Device Manager and the installation log.'
     }
+
+    # Avoid unnecessary always-on Intel UI/HDCP helpers on the small Atom platform.
+    # Kernel display, Direct3D/OpenGL and video driver components remain installed.
+    Set-OptionalServiceManual -ServiceName 'igfxCUIService2.0.0.0'
+    Set-OptionalServiceManual -ServiceName 'cphs'
 
     $store = Invoke-Native -FilePath $pnputil -Arguments @('/enum-drivers') -TimeoutSeconds 45
     if ($store.ExitCode -ne 0 -or $store.Output -notmatch [regex]::Escape([string]$manifest.OriginalInf)) {

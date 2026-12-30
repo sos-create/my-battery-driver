@@ -16,7 +16,7 @@ Target OS: Windows 10 x64 or x86.
 
 ## Lightweight design
 
-The package contains the Intel display driver payload only. It does not install Intel Graphics Command Center, update assistants, telemetry utilities, or a startup control panel. It does not create a service or add an application to startup.
+The package contains the Intel display driver payload only. It does not install Intel Graphics Command Center or update assistants. After binding the GPU, the installer changes only the optional Intel graphics UI and content-protection helper services from Automatic to Manual. It does not stop running services or re-enable disabled services. It does not create its own service or add an application to startup.
 
 The display miniport and Direct3D/OpenGL/video components required for hardware acceleration remain intact. Removing those components would disable functionality or cause Windows to reject the package.
 
