@@ -1,0 +1,149 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('Win32','x64')]
+    [string]$Platform,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Destination
+)
+$ErrorActionPreference = 'Stop'
+$ArchiveUrl = 'https://download.irbis.su/%23fw.cloudbooks.windows/Cloudbook%20IRBIS%20NB64/DRIVERS_NB64.zip'
+$ExpectedSha256 = 'E3A71F1E0FD3F95A24FD7B2DB26E5FB63A73F36C43CC5BFE4340CDA209263D58'
+$Architecture = if ($Platform -eq 'x64') { 'NTamd64' } else { 'NTx86' }
+$WorkRoot = Join-Path $env:RUNNER_TEMP ('irbis-nb64-' + $Platform)
+$ArchivePath = Join-Path $WorkRoot 'DRIVERS_NB64.zip'
+$ExtractRoot = Join-Path $WorkRoot 'Extracted'
+New-Item -ItemType Directory -Force -Path $WorkRoot,$Destination | Out-Null
+if (Test-Path $ExtractRoot) { Remove-Item -LiteralPath $ExtractRoot -Recurse -Force }
+Get-ChildItem -LiteralPath $Destination -Force -ErrorAction SilentlyContinue |
+    Remove-Item -Recurse -Force
+
+Write-Host 'Downloading official Irbis NB64 OEM driver archive...'
+& curl.exe --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 1800 --insecure --output $ArchivePath $ArchiveUrl
+if ($LASTEXITCODE -ne 0) { throw "OEM archive download failed: curl exit $LASTEXITCODE" }
+$actualHash = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash
+if ($actualHash -ne $ExpectedSha256) {
+    throw "OEM archive SHA256 mismatch. Expected=$ExpectedSha256 Actual=$actualHash"
+}
+Write-Host "OEM archive SHA256 verified: $actualHash"
+Expand-Archive -LiteralPath $ArchivePath -DestinationPath $ExtractRoot -Force
+
+$programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+$kitRoot = Join-Path $programFilesX86 'Windows Kits\10\bin'
+$signtoolItem = Get-ChildItem -LiteralPath $kitRoot -Filter 'signtool.exe' -Recurse -File |
+    Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if ($null -eq $signtoolItem) { throw 'Windows SDK signtool.exe was not found; driver signature validation is mandatory.' }
+$signtool = $signtoolItem.FullName
+
+$targets = @(
+    [pscustomobject]@{ Name='IntelBatteryManagement'; Inf='IntelBatteryManagement.inf'; Ids=@('ACPI\INT33FE'); Required=$true },
+    [pscustomobject]@{ Name='IntelGPIO'; Inf='iagpioe.inf'; Ids=@('ACPI\INT33FF'); Required=$false },
+    [pscustomobject]@{ Name='IntelI2C'; Inf='iai2ce.inf'; Ids=@('ACPI\808622C1'); Required=$false },
+    [pscustomobject]@{ Name='IntelPMIC'; Inf='pmic.inf'; Ids=@('ACPI\VEN_INT&DEV_33F4','ACPI\VEN_INT&DEV_33F5','ACPI\VEN_INT&DEV_33FD','ACPI\VEN_INT&DEV_34D3'); Required=$false },
+    [pscustomobject]@{ Name='IntelDPTF-ACPI'; Inf='dptf_acpi.inf'; Ids=@('ACPI\INT3401','ACPI\INT3402','ACPI\INT3403','ACPI\INT3404','ACPI\INT3406','ACPI\INT3407','ACPI\INT3408','ACPI\INT3409','ACPI\INT340A','ACPI\INT340B','ACPI\INT340C','ACPI\INT343D'); Required=$false },
+    [pscustomobject]@{ Name='IntelDPTF-CPU'; Inf='dptf_cpu.inf'; Ids=@('PCI\VEN_8086&DEV_22DC'); Required=$false },
+    [pscustomobject]@{ Name='IntelDPTF-PCH'; Inf='dptf_pch.inf'; Ids=@('PCI\VEN_8086&DEV_9CA4'); Required=$false },
+    [pscustomobject]@{ Name='IntelDPTF-ESIF'; Inf='esif_manager.inf'; Ids=@('ACPI\INT3400'); Required=$false }
+)
+
+$manifestPackages = [System.Collections.Generic.List[object]]::new()
+foreach ($target in $targets) {
+    $candidates = @(Get-ChildItem -LiteralPath $ExtractRoot -Filter $target.Inf -Recurse -File)
+    $selected = $null
+    foreach ($candidate in $candidates) {
+        $raw = Get-Content -LiteralPath $candidate.FullName -Raw
+        $archPattern = '(?i)\b' + [regex]::Escape($Architecture) + '(?:\.\d+)*\b'
+        if ($raw -notmatch $archPattern) { continue }
+        $idMatch = $false
+        foreach ($id in $target.Ids) {
+            if ($raw.IndexOf($id,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $idMatch = $true
+                break
+            }
+        }
+        if ($idMatch) { $selected = $candidate; break }
+    }
+
+    if ($null -eq $selected) {
+        $message = "No $Architecture package with expected hardware IDs: $($target.Inf)"
+        if ($target.Required) { throw $message }
+        Write-Warning $message
+        continue
+    }
+
+    $sourceDir = $selected.DirectoryName
+    $catalogs = @(Get-ChildItem -LiteralPath $sourceDir -Filter '*.cat' -Recurse -File)
+    $verifiedCatalog = $null
+    foreach ($catalog in $catalogs) {
+        & $signtool verify /kp /q $catalog.FullName *> $null
+        if ($LASTEXITCODE -ne 0) { continue }
+        & $signtool verify /kp /q /c $catalog.FullName $selected.FullName *> $null
+        if ($LASTEXITCODE -ne 0) { continue }
+
+        $sysNames = @([regex]::Matches((Get-Content -LiteralPath $selected.FullName -Raw),'(?i)\b[A-Za-z0-9_.-]+\.sys\b') |
+            ForEach-Object { $_.Value } | Sort-Object -Unique)
+        if ($sysNames.Count -eq 0) { continue }
+
+        $allSysVerified = $true
+        foreach ($sysName in $sysNames) {
+            $sysFile = Get-ChildItem -LiteralPath $sourceDir -Filter $sysName -Recurse -File |
+                Select-Object -First 1
+            if ($null -eq $sysFile) { $allSysVerified = $false; break }
+            & $signtool verify /kp /q /c $catalog.FullName $sysFile.FullName *> $null
+            if ($LASTEXITCODE -ne 0) { $allSysVerified = $false; break }
+        }
+        if ($allSysVerified) { $verifiedCatalog = $catalog; break }
+    }
+
+    if ($null -eq $verifiedCatalog) {
+        throw "No valid vendor-signed CAT catalog containing $($selected.Name) and its SYS file(s) was found."
+    }
+
+    $packageDest = Join-Path $Destination $target.Name
+    New-Item -ItemType Directory -Force -Path $packageDest | Out-Null
+    Get-ChildItem -LiteralPath $sourceDir -Force |
+        Copy-Item -Destination $packageDest -Recurse -Force
+
+    $relativeInf = Join-Path $target.Name $selected.Name
+    $copiedInf = Join-Path $Destination $relativeInf
+    if (!(Test-Path -LiteralPath $copiedInf)) { throw "Selected INF was not copied: $copiedInf" }
+
+    $infText = Get-Content -LiteralPath $copiedInf -Raw
+    $driverVer = [regex]::Match($infText,'(?im)^\s*DriverVer\s*=\s*([^\r\n]+)').Groups[1].Value.Trim()
+    $class = [regex]::Match($infText,'(?im)^\s*Class\s*=\s*([^\r\n]+)').Groups[1].Value.Trim()
+    $provider = [regex]::Match($infText,'(?im)^\s*Provider\s*=\s*([^\r\n]+)').Groups[1].Value.Trim()
+    $idsInInf = @($target.Ids | Where-Object {
+        $infText.IndexOf($_,[StringComparison]::OrdinalIgnoreCase) -ge 0
+    })
+    $sysInInf = @([regex]::Matches($infText,'(?i)\b[A-Za-z0-9_.-]+\.sys\b') |
+        ForEach-Object { $_.Value } | Sort-Object -Unique)
+
+    $manifestPackages.Add([pscustomobject]@{
+        Name = $target.Name
+        Inf = $relativeInf
+        OriginalInf = $selected.Name
+        Catalog = $verifiedCatalog.Name
+        DriverVer = $driverVer
+        Class = $class
+        Provider = $provider
+        HardwareIds = $idsInInf
+        SysFiles = $sysInInf
+    })
+    Write-Host ("Verified OEM package: {0} | {1} | {2}" -f $selected.Name,$driverVer,$verifiedCatalog.Name)
+}
+
+if (@($manifestPackages | Where-Object { $_.OriginalInf -ieq 'IntelBatteryManagement.inf' }).Count -ne 1) {
+    throw 'The verified Intel Battery Management OEM package is missing.'
+}
+$manifest = [ordered]@{
+    SchemaVersion = 1
+    Product = 'IRBIS NB64 OEM Power Drivers'
+    Platform = $Platform
+    ArchitectureSection = $Architecture
+    SourceArchiveSha256 = $actualHash
+    Packages = @($manifestPackages)
+}
+$manifestPath = Join-Path $Destination 'driver-manifest.json'
+$manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+Write-Host ("Prepared {0} signed OEM driver packages for {1}." -f $manifestPackages.Count,$Platform)

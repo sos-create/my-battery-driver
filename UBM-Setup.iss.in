@@ -1,48 +1,37 @@
-#define ProductName "Universal Battery Manager"
-#define ProductVersion "0.6.0"
+#define ProductName "IRBIS NB64 OEM Driver Installer"
+#define ProductVersion "1.0.0"
 #define TargetPlatform "@PLATFORM@"
 
 [Setup]
-AppId={{B1E8841D-122C-4D56-88EA-75FC1B5B1D0B}
+AppId={{46B8A0AE-6E4E-43A1-9C3F-8C5D49D8B071}
 AppName={#ProductName}
 AppVersion={#ProductVersion}
 AppPublisher=sos-create
-DefaultDirName={autopf}\Universal Battery Manager
-DefaultGroupName=Universal Battery Manager
-OutputDir=dist
-OutputBaseFilename=UniversalBatteryManager-Setup-{#TargetPlatform}
-Compression=lzma2
-SolidCompression=yes
-WizardStyle=modern
+DefaultDirName={commonappdata}\IrbisNB64DriverPackages
+DisableProgramGroupPage=yes
 PrivilegesRequired=admin
-Uninstallable=yes
+Uninstallable=no
 SetupLogging=yes
 CloseApplications=yes
 RestartApplications=no
+WizardStyle=modern
+Compression=lzma2
+SolidCompression=yes
+OutputDir=dist
+OutputBaseFilename=IRBIS-NB64-Drivers-Setup-{#TargetPlatform}
 #if TargetPlatform == "x64"
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
 #else
 ArchitecturesAllowed=x86
 #endif
-DisableProgramGroupPage=yes
-UninstallDisplayName=Universal Battery Manager
 
-; Clear stale application files from previous UBM installs.
-; Logs and driver backups are stored under ProgramData and are preserved.
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\*"
+Type: filesandordirs; Name: "{app}\Packages\*"
 
 [Files]
-Source: "artifacts\{#TargetPlatform}\Release\UniversalBatteryManager.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "artifacts\{#TargetPlatform}\Release\UniversalBatteryManagerGUI.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "driver\Install-UBM-ACPI-Battery.ps1"; DestDir: "{app}\driver"; Flags: ignoreversion
-Source: "driver\IntelBatteryManagement\*"; DestDir: "{app}\driver\IntelBatteryManagement"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{autoprograms}\Universal Battery Manager"; Filename: "{app}\UniversalBatteryManagerGUI.exe"
-Name: "{autoprograms}\Universal Battery Manager (console)"; Filename: "{app}\UniversalBatteryManager.exe"
+Source: "driver\Install-IrbisNB64-Drivers.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "driver\IrbisNB64\*"; DestDir: "{app}\Packages"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\driver\Install-UBM-ACPI-Battery.ps1"""; StatusMsg: "Checking the battery controller and installing only a matching signed driver..."; Flags: runhidden waituntilterminated
-Filename: "{app}\UniversalBatteryManagerGUI.exe"; Description: "Launch Universal Battery Manager"; Flags: postinstall nowait skipifsilent
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\Install-IrbisNB64-Drivers.ps1"" -PackageRoot ""{app}\Packages"""; StatusMsg: "Installing signed IRBIS NB64 OEM drivers into the Windows Driver Store..."; Flags: runhidden waituntilterminated
