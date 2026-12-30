@@ -125,9 +125,34 @@ foreach ($target in $targets) {
         foreach ($sysName in $sysNames) {
             $sysFile = Get-ChildItem -LiteralPath $sourceDir -Filter $sysName -Recurse -File |
                 Select-Object -First 1
+
+            # WUDFRd.sys is supplied by Windows, not by this OEM package.
+            if ($null -eq $sysFile -and $sysName -ieq 'WUDFRd.sys') {
+                $inboxDriver = Join-Path $env:windir 'System32\drivers\WUDFRd.sys'
+                if (Test-Path -LiteralPath $inboxDriver -PathType Leaf) {
+                    & $signtool verify /kp /q $inboxDriver *> $null
+                    if ($LASTEXITCODE -eq 0) {
+                        Write-Host 'Verified Windows inbox UMDF driver: WUDFRd.sys'
+                        continue
+                    }
+                }
+                $allSysVerified = $false
+                break
+            }
+
             if ($null -eq $sysFile) { $allSysVerified = $false; break }
+
+            # Prefer the OEM catalog membership check. Some legacy UMDF
+            # packages carry a separate embedded signature on their SYS file.
             & $signtool verify /kp /q /c $catalog.FullName $sysFile.FullName *> $null
-            if ($LASTEXITCODE -ne 0) { $allSysVerified = $false; break }
+            if ($LASTEXITCODE -ne 0) {
+                & $signtool verify /kp /q $sysFile.FullName *> $null
+                if ($LASTEXITCODE -ne 0) {
+                    $allSysVerified = $false
+                    break
+                }
+                Write-Host ("Verified embedded kernel signature: " + $sysFile.Name)
+            }
         }
         if ($allSysVerified) { $verifiedCatalog = $catalog; break }
     }
@@ -157,6 +182,12 @@ foreach ($target in $targets) {
     })
     $sysInInf = @([regex]::Matches($infText,'(?i)\b[A-Za-z0-9_.-]+\.sys\b') |
         ForEach-Object { $_.Value } | Sort-Object -Unique)
+    $packageSysFiles = @($sysInInf | Where-Object {
+        Test-Path -LiteralPath (Join-Path $sourceDir $_) -PathType Leaf
+    })
+    $inboxSysFiles = @($sysInInf | Where-Object {
+        -not (Test-Path -LiteralPath (Join-Path $sourceDir $_) -PathType Leaf)
+    })
 
     $manifestPackages.Add([pscustomobject]@{
         Name = $target.Name
@@ -167,7 +198,8 @@ foreach ($target in $targets) {
         Class = $class
         Provider = $provider
         HardwareIds = $idsInInf
-        SysFiles = $sysInInf
+        SysFiles = $packageSysFiles
+        InboxSysFiles = $inboxSysFiles
     })
     Write-Host ("Verified OEM package: {0} | {1} | {2}" -f $selected.Name,$driverVer,$verifiedCatalog.Name)
 }

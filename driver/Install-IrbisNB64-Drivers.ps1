@@ -110,7 +110,16 @@ try {
                 throw "Required SYS driver file is missing: $sysName"
             }
         }
-        Write-Log ("PACKAGE CHECK: {0}; INF={1}; CAT={2}; SYS={3}" -f $package.Name,$package.Inf,$package.Catalog,(@($package.SysFiles) -join ','))
+        foreach ($sysName in @($package.InboxSysFiles)) {
+            if ([string]$sysName -ine 'WUDFRd.sys') {
+                throw "Unexpected missing package SYS file; it is not an allowed Windows inbox driver: $sysName"
+            }
+            $inboxPath = Join-Path $env:windir 'System32\drivers\WUDFRd.sys'
+            if (!(Test-Path -LiteralPath $inboxPath -PathType Leaf)) {
+                throw "Required Windows inbox UMDF driver is missing: $inboxPath"
+            }
+        }
+        Write-Log ("PACKAGE CHECK: {0}; INF={1}; CAT={2}; SYS={3}; InboxSYS={4}" -f $package.Name,$package.Inf,$package.Catalog,(@($package.SysFiles) -join ','),(@($package.InboxSysFiles) -join ','))
     }
 
     if ($ValidateOnly) {
