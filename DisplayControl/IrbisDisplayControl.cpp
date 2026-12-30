@@ -682,6 +682,46 @@ int RunSelfTest() {
         ++failures;
     }
 
+    // Exercise the real Refresh button route without changing display settings.
+    if (controlsOk) {
+        SendMessageW(testWindow, WM_SIZE, SIZE_RESTORED, MAKELPARAM(610, 415));
+        SendMessageW(testWindow, WM_COMMAND,
+            MAKEWPARAM(kIdRefresh, BN_CLICKED), reinterpret_cast<LPARAM>(g_refreshButton));
+
+        wchar_t adapterText[1024]{};
+        const int adapterTextLength = GetWindowTextW(g_adapterLabel, adapterText, ARRAYSIZE(adapterText));
+        if (adapterTextLength > 0) {
+            std::fwprintf(stdout, L"PASS: Refresh command updated the adapter information control.\n");
+        } else {
+            std::fwprintf(stdout, L"FAIL: Refresh command left adapter information empty.\n");
+            ++failures;
+        }
+
+        if (g_trayAdded) {
+            std::fwprintf(stdout, L"PASS: Windows accepted the system-tray icon registration.\n");
+        } else {
+            std::fwprintf(stdout, L"SKIP: this CI session does not expose a compatible Explorer notification area.\n");
+        }
+
+        const LRESULT comboCount = SendMessageW(g_modeCombo, CB_GETCOUNT, 0, 0);
+        if (comboCount > 0) {
+            bool itemDataValid = true;
+            for (LRESULT row = 0; row < comboCount; ++row) {
+                const LRESULT item = SendMessageW(g_modeCombo, CB_GETITEMDATA, row, 0);
+                if (item < 0 || static_cast<size_t>(item) >= g_modes.size()) {
+                    itemDataValid = false;
+                    break;
+                }
+            }
+            if (itemDataValid) {
+                std::fwprintf(stdout, L"PASS: display-mode list entries map to valid Windows DEVMODE records.\n");
+            } else {
+                std::fwprintf(stdout, L"FAIL: display-mode list contains invalid item data.\n");
+                ++failures;
+            }
+        }
+    }
+
     std::wstring deviceName;
     std::wstring adapterName;
     std::wstring deviceId;
