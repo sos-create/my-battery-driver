@@ -102,6 +102,8 @@ try {
     foreach ($node in $batteryNodes) {
         $current = Get-InstalledDriverInfo -InstanceId ([string]$node.PNPDeviceID)
         Write-Log ('BATTERY DEVICE: Name={0}; PNP={1}; Status={2}; Problem={3}; Service={4}; INF={5}; Version={6}; Provider={7}' -f $node.Name,$node.PNPDeviceID,$node.Status,$node.ConfigManagerErrorCode,$current.Service,$current.InfPath,$current.Version,$current.Provider)
+        foreach ($id in @($node.HardwareID)) { Write-Log ('  HardwareID: ' + [string]$id) }
+        foreach ($id in @($node.CompatibleID)) { Write-Log ('  CompatibleID: ' + [string]$id) }
     }
 
     $intelFilter = "PNPDeviceID LIKE 'ACPI\INT33FE%'"
@@ -147,9 +149,43 @@ try {
             $check = Get-CimInstance -ClassName Win32_PnPEntity -Filter ("PNPDeviceID = '" + ([string]$node.PNPDeviceID).Replace("'","''") + "'") -OperationTimeoutSec 8 -ErrorAction SilentlyContinue
             $problem = 'unknown'
             if ($null -ne $check) { $problem = [string]$check.ConfigManagerErrorCode }
-            Write-Log ('AFTER INSTALL: PNP={0}; BoundINF={1}; Service={2}; Version={3}; ProblemCode={4}' -f $node.PNPDeviceID,$now.InfPath,$now.Service,$now.Version,$problem)
-            if ($now.InfPath -notmatch '^oem\d+\.inf$') {
-                Write-Log 'Windows did not bind a third-party Intel INF to this node. The inbox/better-ranked driver may still be in use; no force override was attempted.'
+            $isIntelPackageBound = $false
+            if ($now.InfPath -match '^oem\d+\.inf
+        }
+    }
+
+    # Read battery telemetry with a bounded CIM operation.
+    $batteries = @(Get-CimInstance -ClassName Win32_Battery -OperationTimeoutSec 10 -ErrorAction SilentlyContinue)
+    Write-Log ('Win32_Battery telemetry records: ' + $batteries.Count)
+    foreach ($battery in $batteries) {
+        Write-Log ('TELEMETRY: Name={0}; Charge={1}%; Status={2}; Availability={3}; BatteryStatus={4}; DesignCapacity={5}; FullChargeCapacity={6}' -f $battery.Name,$battery.EstimatedChargeRemaining,$battery.Status,$battery.Availability,$battery.BatteryStatus,$battery.DesignCapacity,$battery.FullChargeCapacity)
+    }
+
+    $activePlan = Invoke-ProcessWithTimeout -FilePath (Join-Path $env:windir 'System32\powercfg.exe') -Arguments '/getactivescheme' -TimeoutSeconds 8
+    Write-Log ('ACTIVE POWER PLAN: ' + $activePlan.Output)
+    if ($batteries.Count -eq 0) {
+        Write-Log 'Windows returned no Win32_Battery telemetry. An installer cannot create missing firmware ACPI _STA/_BIX/_BST methods or invent a controller protocol.'
+    }
+    Write-Log ('Finished. Full log: ' + $LogPath)
+    exit 0
+}
+catch {
+    Write-Log ('ERROR: ' + $_.Exception.Message)
+    Write-Log ('Full log: ' + $LogPath)
+    exit 1
+}
+) {
+                $boundInf = Join-Path $env:windir ('INF\' + $now.InfPath)
+                if (Test-Path -LiteralPath $boundInf -PathType Leaf) {
+                    $boundText = Get-Content -LiteralPath $boundInf -Raw -ErrorAction SilentlyContinue
+                    if ($boundText -match '(?i)IntelBatteryManagement\.sys' -and $boundText -match '(?i)ACPI\\INT33FE') {
+                        $isIntelPackageBound = $true
+                    }
+                }
+            }
+            Write-Log ('AFTER INSTALL: PNP={0}; BoundINF={1}; IntelINFBound={2}; Service={3}; Version={4}; ProblemCode={5}' -f $node.PNPDeviceID,$now.InfPath,$isIntelPackageBound,$now.Service,$now.Version,$problem)
+            if (-not $isIntelPackageBound) {
+                Write-Log 'Windows did not bind the Intel Battery Management INF to this node. The existing inbox/better-ranked driver was preserved; no force override was attempted.'
             }
         }
     }
