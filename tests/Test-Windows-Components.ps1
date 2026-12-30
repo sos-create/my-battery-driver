@@ -2,7 +2,7 @@
 param(
     [string[]]$ExpectedDriverInf = @(),
     [string[]]$ExpectedHardwareId = @(),
-    [switch]$RequireBalancedPlan
+    [string]$ExpectedPowerSchemeGuid = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -188,11 +188,12 @@ try {
         throw ("powercfg /getactivescheme returned " + $powercfgExit + ": " + $activePlan)
     }
     Pass ("Windows power-plan API is accessible: " + $activePlan.Trim())
-    if ($RequireBalancedPlan) {
-        if ($activePlan -notmatch '(?i)381b4222-f694-41f0-9685-ff5bb260df2e') {
-            Fail 'Balanced power plan is not active after OEM installation.'
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedPowerSchemeGuid)) {
+        $actualGuid = [regex]::Match($activePlan,'(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}').Value
+        if ($actualGuid -ine $ExpectedPowerSchemeGuid) {
+            Fail ("Windows power scheme was changed. Expected " + $ExpectedPowerSchemeGuid + "; found " + $actualGuid + ".")
         } else {
-            Pass 'Balanced power plan is active after OEM installation.'
+            Pass ("The original Windows power scheme is still active: " + $actualGuid + ".")
         }
     }
 } catch {
