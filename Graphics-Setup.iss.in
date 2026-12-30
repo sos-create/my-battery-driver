@@ -1,0 +1,53 @@
+#define ProductName "Intel HD Graphics 400 - IRBIS NB64"
+#define ProductVersion "20.19.15.5171"
+#define TargetPlatform "@PLATFORM@"
+
+[Setup]
+AppId={{E28A74D0-4D55-4F29-913A-2E496BBD4C08}
+AppName={#ProductName}
+AppVersion={#ProductVersion}
+AppPublisher=Intel / IRBIS NB64 package
+DefaultDirName={commonappdata}\IrbisNB64Graphics
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+Uninstallable=no
+SetupLogging=yes
+CloseApplications=no
+RestartApplications=no
+WizardStyle=modern
+Compression=lzma2
+SolidCompression=yes
+OutputDir=dist
+OutputBaseFilename=IRBIS-NB64-Intel-HD-Graphics-{#TargetPlatform}
+#if TargetPlatform == "x64"
+ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64
+#else
+ArchitecturesAllowed=x86
+#endif
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\Packages\*"
+
+[Files]
+Source: "driver\Install-IntelCherryTrailGraphics.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "driver\IntelCherryTrailGraphics\*"; DestDir: "{app}\Packages"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+  Params: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Params := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+      ExpandConstant('{app}\Install-IntelCherryTrailGraphics.ps1') +
+      '" -PackageRoot "' + ExpandConstant('{app}\Packages') + '"';
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('Could not start the Intel graphics installation script.');
+    if ResultCode <> 0 then
+      RaiseException('Intel graphics driver installation failed. The previous working drivers were not removed. See the installation log in ProgramData\IrbisNB64Graphics\Logs.');
+  end;
+end;

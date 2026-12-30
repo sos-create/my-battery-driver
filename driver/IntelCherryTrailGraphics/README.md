@@ -1,0 +1,30 @@
+# Intel HD Graphics 400 driver for IRBIS NB64
+
+Standalone graphics-only installer based on Intel's official signed legacy graphics package 15.40.5171 (Windows driver 20.19.15.5171).
+
+Target GPU: Intel Cherry Trail / Atom x5-Z8350, PCI\VEN_8086&DEV_22B0.
+Target OS: Windows 10 x64 or x86.
+
+## What this installer does
+
+- Installs only the Intel graphics package; it does not reinstall or remove the battery, PMIC, GPIO, I2C, DPTF, or any other drivers.
+- Uses the genuine Intel INF/CAT/SYS package. The Intel driver files are not binary-patched or re-signed.
+- Verifies the package source ZIP SHA256 and the Intel catalog/INF/kernel driver signatures during the build.
+- Adds the driver with Windows PnPUtil, then checks that the Intel display driver version 20.19.15.5171 (or a newer Intel version) is actually bound to PCI\VEN_8086&DEV_22B0.
+- If the GPU is not detected or the driver does not bind, installation reports failure and keeps the local package files for diagnosis. Existing drivers are not removed.
+- Removes only its own temporary package staging folder after the driver is confirmed bound and present in the Windows Driver Store.
+
+## Lightweight design
+
+The package contains the Intel display driver payload only. It does not install Intel Graphics Command Center, update assistants, telemetry utilities, or a startup control panel. It does not create a service or add an application to startup.
+
+The display miniport and Direct3D/OpenGL/video components required for hardware acceleration remain intact. Removing those components would disable functionality or cause Windows to reject the package.
+
+A smaller installer reduces download/staging size; it does not change the GPU's physical capabilities. With a proper Intel driver, Windows can use GPU acceleration instead of relying on the generic Microsoft Basic Display Adapter.
+
+## Important limits
+
+- Intel lists this 15.40 branch for Cherry Trail and Windows 10, but also states that it has known security issues and receives no further functional or security updates after June 15, 2024. The package is legacy and is supplied as-is.
+- Intel recommends checking the laptop OEM package first because manufacturers can customize display drivers.
+- Brightness control requires the laptop firmware/ACPI and display driver to expose a supported brightness interface. The graphics installer cannot create missing firmware methods.
+- The build CI validates the signed package and installer on GitHub's hosted Windows systems. It cannot prove successful binding on a physical IRBIS NB64 without that exact laptop attached.
