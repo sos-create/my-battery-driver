@@ -1,38 +1,34 @@
-# Universal Battery Manager
+# IRBIS NB64 OEM Driver Installer
 
-Windows 10 battery diagnostics and Windows power-plan control. The application reads power information exposed by Windows; it does not invent a hardware battery controller or bypass Windows driver-signature checks.
+This project builds a single Windows installer containing genuine driver packages extracted from the official Irbis NB64 OEM driver archive.
 
-## Battery driver installation
+## What the installer does
 
-The optional Intel Battery Management package is a genuine Intel-signed OEM driver for the exact device ID ACPI\INT33FE. It is not a replacement for the Microsoft inbox ACPI Control Method Battery stack.
+- Installs Irbis NB64 OEM battery and platform-controller driver packages using Windows PnPUtil.
+- Preserves original INF, SYS, and CAT names and vendor package structure.
+- Verifies the source archive using a pinned SHA-256 hash during the build.
+- Verifies the vendor-signed CAT catalog and its INF/SYS membership before packaging.
+- Supports separate x86 and x64 Windows builds.
+- Asks Windows to match and bind drivers using normal PnP ranking and signature enforcement.
+- Stores the source packages under %ProgramData%\IrbisNB64DriverPackages\Packages. Windows copies installed packages into its managed Driver Store.
+- Writes the installation report to %ProgramData%\IrbisNB64Drivers\Logs\Driver-Installation.log.
 
-The installer:
-- removes stale files from the previous Universal Battery Manager application folder before copying the new version;
-- preserves logs and rollback copies under %ProgramData%\UniversalBatteryManager;
-- checks only the Battery-class PnP devices and the exact ACPI\INT33FE instance, rather than crawling every PnP device;
-- backs up an already-installed third-party driver package for that exact device before updating it;
-- uses pnputil /add-driver /install and Windows' normal driver ranking/signature enforcement; it never uses /force;
-- limits the PnPUtil process run time and logs whether the Intel INF was actually bound after installation.
+## Driver location and binding
 
-If ACPI\INT33FE is absent, the Intel package is skipped. The Microsoft inbox ACPI/battery drivers remain installed. This is intentional: forcing the Intel INF onto ACPI\PNP0C0A or an unrelated PMIC can break battery reporting or power management.
+Do not copy SYS files manually into the Windows System32 drivers directory and do not rename INF/SYS/CAT files. The INF describes hardware IDs, services, and file destinations. The CAT validates the package. PnPUtil stages the original package in the Windows Driver Store and asks Windows to install it for matching hardware. Windows manages the final DriverStore FileRepository and service-driver placement.
 
-## Battery reporting and power plans
+The installer does not launch the former Universal Battery Manager diagnostic GUI. It installs driver packages only.
 
-Windows' taskbar battery indicator and GetSystemPowerStatus rely on a working firmware ACPI battery device and the Windows battery class stack. A laptop that can run from battery is not, by itself, proof that firmware exposes charge telemetry to Windows. The installer cannot create missing ACPI _STA, _BIX, or _BST firmware methods.
+## Included OEM package families
 
-The GUI reads the aggregate charge/AC state from Windows and can switch Windows power plans. It does not directly write charger or fuel-gauge registers.
+The build selects signed packages for Intel Battery Management (ACPI\INT33FE), Intel GPIO, Intel I2C, Intel PMIC, and Intel DPTF ACPI / CPU / PCH / ESIF when the OEM package contains a matching architecture and expected device IDs.
 
-## Logs and rollback
+Windows binds a package only when the hardware IDs match. The installer does not force a driver onto an unrelated device and does not remove Microsoft's inbox ACPI battery drivers.
 
-- Installation log: %ProgramData%\UniversalBatteryManager\Logs\ACPI-Battery-Recovery.log
-- Driver backup: %ProgramData%\UniversalBatteryManager\Backup\
+## Important limitation
 
-Send the installation log if the Intel device is not found or Windows does not bind the Intel INF.
+Installing a signed driver cannot create missing firmware ACPI methods. If laptop firmware does not expose a compatible battery/control device, Windows may still show no battery percentage after driver installation. A restart may be needed after GPIO, I2C, or PMIC drivers are installed. The log records which hardware IDs Windows exposes and whether Win32_Battery telemetry appears.
 
-## Console commands
+## Build validation
 
-- UniversalBatteryManager.exe --help
-- UniversalBatteryManager.exe --list-plans
-- UniversalBatteryManager.exe --set-plan balanced
-- UniversalBatteryManager.exe --set-plan performance
-- UniversalBatteryManager.exe --set-plan saver
+The Windows CI build verifies the pinned OEM archive, CAT signatures, INF/SYS catalog membership, installer script syntax, and package staging in the Windows Driver Store on an x64 CI runner. The CI runner is not an Irbis NB64, so it cannot prove binding to the physical laptop or live charge telemetry.

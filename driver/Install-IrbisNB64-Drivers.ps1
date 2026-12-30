@@ -74,11 +74,13 @@ try {
                 throw "Hardware ID declared in manifest is not present in $infPath"
             }
         }
-        if (!(Test-Path -LiteralPath (Join-Path (Split-Path -Parent $infPath) ([string]$package.Catalog)) -PathType Leaf)) {
+        $packageDirectory = Split-Path -Parent $infPath
+        $catalogPath = Join-Path $packageDirectory ([string]$package.Catalog)
+        if (!(Test-Path -LiteralPath $catalogPath -PathType Leaf)) {
             throw "Signed CAT file missing for $infPath"
         }
         foreach ($sysName in @($package.SysFiles)) {
-            if (@(Get-ChildItem -LiteralPath (Split-Path -Parent $infPath) -Filter ([string]$sysName) -Recurse -File).Count -eq 0) {
+            if (@(Get-ChildItem -LiteralPath $packageDirectory -Filter ([string]$sysName) -Recurse -File).Count -eq 0) {
                 throw "Required SYS driver file is missing: $sysName"
             }
         }

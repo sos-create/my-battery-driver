@@ -1,4 +1,4 @@
-name: Universal Battery Manager Build
+name: IRBIS NB64 Driver Installer Build
 
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and package ${{ matrix.platform }}
+    name: Build IRBIS NB64 driver installer (${{ matrix.platform }})
     runs-on: windows-2022
     strategy:
       fail-fast: false
@@ -27,245 +27,79 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Setup MSBuild
+      - name: Setup MSBuild and Windows SDK
         uses: microsoft/setup-msbuild@v2
 
-      - name: Validate source files and recovery scripts
+      - name: Prepare and verify signed Irbis OEM driver packages
         shell: pwsh
         run: |
-          $required = @(
-            "BatteryDriver.c",
-            "BatteryDriver.h",
-            "BatteryGui.c",
-            "BatteryAdapters.c",
-            "BatteryAdapters.h",
-            "BatteryAdapterSdk.h",
-            "my-battery-driver.sln",
-            "my-battery-driver.vcxproj",
-            "UniversalBatteryManagerGUI.vcxproj",
-            "UBM-Setup.iss.in",
-            "driver\Install-UBM-ACPI-Battery.ps1",
-            "driver\Download-IntelBatteryManagement.ps1",
-            "README.md"
-          )
-          foreach ($file in $required) {
-            if (!(Test-Path $file)) { throw "Missing file: $file" }
-            Write-Host "Found: $file"
+          & "$env:GITHUB_WORKSPACE\driver\Prepare-IrbisNB64-Drivers.ps1" -Platform "${{ matrix.platform }}" -Destination "$env:GITHUB_WORKSPACE\driver\IrbisNB64"
+          if (!(Test-Path "$env:GITHUB_WORKSPACE\driver\IrbisNB64\driver-manifest.json")) {
+            throw "Signed OEM driver manifest was not created."
           }
+          Get-ChildItem "$env:GITHUB_WORKSPACE\driver\IrbisNB64" -Recurse -File |
+            Select-Object FullName,Length
 
-          foreach ($script in @(
-            "driver\Install-UBM-ACPI-Battery.ps1",
-            "driver\Download-IntelBatteryManagement.ps1"
-          )) {
-            $tokens = $null
-            $errors = $null
-            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
-            if ($errors.Count -gt 0) {
-              $errors | ForEach-Object { Write-Error $_.Message }
-              throw "PowerShell syntax errors in $script"
-            }
-            Write-Host "PowerShell syntax valid: $script"
-          }
-
-      - name: Download and verify Intel battery controller driver
+      - name: Validate installer script and package manifest
         shell: pwsh
         run: |
-          $destination = Join-Path $env:GITHUB_WORKSPACE "driver\IntelBatteryManagement"
-          & "$env:GITHUB_WORKSPACE\driver\Download-IntelBatteryManagement.ps1" -Platform "${{ matrix.platform }}" -Destination $destination
-          if (!(Test-Path (Join-Path $destination "IntelBatteryManagement.inf"))) {
-            throw "Verified Intel driver package was not staged."
+          $script = "$env:GITHUB_WORKSPACE\driver\Install-IrbisNB64-Drivers.ps1"
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($script,[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "PowerShell syntax errors in installer script."
           }
+          & $script -PackageRoot "$env:GITHUB_WORKSPACE\driver\IrbisNB64" -ValidateOnly
+          if ($LASTEXITCODE -ne 0) { throw "Driver package validation failed: $LASTEXITCODE" }
 
-      - name: Smoke-test bounded battery installer on hosted VM
-        if: matrix.platform == 'x64'
-        timeout-minutes: 2
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $script = Join-Path $env:GITHUB_WORKSPACE "driver\Install-UBM-ACPI-Battery.ps1"
-          $psi = New-Object System.Diagnostics.ProcessStartInfo
-          $psi.FileName = (Join-Path $PSHOME 'pwsh.exe')
-          $psi.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '"'
-          $psi.UseShellExecute = $false
-          $psi.CreateNoWindow = $true
-          $psi.RedirectStandardOutput = $true
-          $psi.RedirectStandardError = $true
-          $proc = New-Object System.Diagnostics.Process
-          $proc.StartInfo = $psi
-          if (-not $proc.Start()) { throw "Could not start the battery installer smoke test." }
-          $outTask = $proc.StandardOutput.ReadToEndAsync()
-          $errTask = $proc.StandardError.ReadToEndAsync()
-          if (-not $proc.WaitForExit(55000)) {
-            try { $proc.Kill() } catch {}
-            throw "Battery installer did not finish within 55 seconds on the hosted VM."
-          }
-          $stdout = $outTask.GetAwaiter().GetResult()
-          $stderr = $errTask.GetAwaiter().GetResult()
-          $log = Join-Path $env:ProgramData "UniversalBatteryManager\Logs\ACPI-Battery-Recovery.log"
-          $reportDir = Join-Path $env:GITHUB_WORKSPACE "vm-test"
-          New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
-          if (Test-Path $log) {
-            $logText = Get-Content -LiteralPath $log -Raw
-            Copy-Item -LiteralPath $log -Destination (Join-Path $reportDir "UBM-Installer-SmokeTest.txt") -Force
-            Write-Host "Installer log:"
-            Write-Host $logText
-          } else {
-            Write-Host "Installer log was not created."
-          }
-          Write-Host ("Installer child exit code: " + $proc.ExitCode)
-          if ($stdout) { Write-Host $stdout }
-          if ($stderr) { Write-Host $stderr }
-          if ($proc.ExitCode -ne 0) { throw "Battery installer smoke test returned a non-zero exit code." }
-          if (!(Test-Path $log)) { throw "Installer log was not created: $log" }
-          if ($logText -notmatch 'Finished\. Full log:') { throw "Installer did not reach its completion marker." }
-
-      - name: Test driver installation on GitHub Windows VM
+      - name: Stage signed OEM packages in Windows Driver Store (x64 CI)
         if: matrix.platform == 'x64'
         shell: pwsh
         run: |
-          $reportDir = Join-Path $env:GITHUB_WORKSPACE "vm-test"
-          New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
-          $report = Join-Path $reportDir "Windows-VM-Driver-Test.txt"
-          "UBM Intel Battery Management driver test" | Set-Content $report
-          "Test time: $(Get-Date -Format o)" | Add-Content $report
-
-          $os = Get-CimInstance Win32_OperatingSystem
-          $computer = Get-CimInstance Win32_ComputerSystem
-          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-          @(
-            "OS: $($os.Caption) $($os.Version) build $($os.BuildNumber)",
-            "OS architecture: $($os.OSArchitecture)",
-            "Computer model: $($computer.Manufacturer) $($computer.Model)",
-            "CPU exposed by VM: $($cpu.Name)",
-            "Visible RAM (GB): $([math]::Round($computer.TotalPhysicalMemory / 1GB, 2))"
-          ) | Add-Content $report
-
-          $inf = Join-Path $env:GITHUB_WORKSPACE "driver\IntelBatteryManagement\IntelBatteryManagement.inf"
-          if (!(Test-Path $inf)) { throw "Intel INF missing: $inf" }
-
-          $before = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object {
-            $_.InstanceId -match '^ACPI\\INT33FE(\\|$)'
-          })
-          "ACPI\INT33FE before installation: $($before.Count) device(s)" | Add-Content $report
-          foreach ($device in $before) {
-            "Before: $($device.FriendlyName) | $($device.Status) | $($device.InstanceId)" | Add-Content $report
-          }
-
+          $root = "$env:GITHUB_WORKSPACE\driver\IrbisNB64"
+          $manifest = Get-Content (Join-Path $root "driver-manifest.json") -Raw | ConvertFrom-Json
           $pnputil = Join-Path $env:windir "System32\pnputil.exe"
-          "Running: pnputil /add-driver IntelBatteryManagement.inf /install" | Add-Content $report
-          $installOutput = & $pnputil /add-driver $inf /install 2>&1
-          $installOutput | ForEach-Object {
-            Write-Host $_
-            Add-Content -Path $report -Value ([string]$_)
+          foreach ($package in $manifest.Packages) {
+            $inf = Join-Path $root $package.Inf
+            Write-Host "Staging signed OEM INF: $inf"
+            & $pnputil /add-driver $inf
+            if ($LASTEXITCODE -ne 0) { throw "Windows rejected $($package.OriginalInf): $LASTEXITCODE" }
           }
-          $installExit = $LASTEXITCODE
-          "PnPUtil exit code: $installExit" | Add-Content $report
-          if ($installExit -ne 0) { throw "PnPUtil driver staging failed: $installExit" }
-
-          Start-Sleep -Seconds 3
-          $driverStore = & $pnputil /enum-drivers 2>&1
-          $driverStoreText = $driverStore -join [Environment]::NewLine
-          if ($driverStoreText -notmatch '(?i)IntelBatteryManagement\.inf') {
-            throw "IntelBatteryManagement.inf was not found in the Windows Driver Store after installation."
-          }
-          "Driver Store verification: IntelBatteryManagement.inf is present." | Add-Content $report
-
-          $after = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object {
-            $_.InstanceId -match '^ACPI\\INT33FE(\\|$)'
-          })
-          "ACPI\INT33FE after installation: $($after.Count) device(s)" | Add-Content $report
-          foreach ($device in $after) {
-            "After: $($device.FriendlyName) | $($device.Status) | $($device.InstanceId)" | Add-Content $report
-            try {
-              $infPath = (Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_DriverInfPath' -ErrorAction Stop).Data
-              $problem = (Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction Stop).Data
-              "Bound INF: $infPath | PnP problem code: $problem" | Add-Content $report
-            }
-            catch {
-              "Could not read all device properties: $($_.Exception.Message)" | Add-Content $report
+          $driverStore = (& $pnputil /enum-drivers) -join [Environment]::NewLine
+          foreach ($package in $manifest.Packages) {
+            if ($driverStore -notmatch [regex]::Escape($package.OriginalInf)) {
+              throw "Driver Store does not list $($package.OriginalInf) after staging."
             }
           }
-
-          $batteries = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
-          "Win32_Battery devices exposed by VM: $($batteries.Count)" | Add-Content $report
-          foreach ($battery in $batteries) {
-            "Battery: $($battery.Name) | Charge=$($battery.EstimatedChargeRemaining)% | Status=$($battery.BatteryStatus)" | Add-Content $report
-          }
-
-          if ($after.Count -eq 0) {
-            "RESULT: package was staged successfully, but this VM has no ACPI\INT33FE device. Driver binding and battery telemetry cannot be tested on this VM." | Add-Content $report
-            Write-Warning "No ACPI\INT33FE virtual hardware is exposed; only Driver Store installation was tested."
-          }
-          else {
-            "RESULT: matching hardware ID exists in this VM; inspect PnP status and bound INF above." | Add-Content $report
-          }
-
-          Get-Content $report
-
-      - name: Upload Windows VM driver test report
-        if: always() && matrix.platform == 'x64'
-        uses: actions/upload-artifact@v4
-        with:
-          name: UBM-Windows-VM-Driver-Test
-          path: vm-test/*.txt
-          if-no-files-found: warn
-
-      - name: Build CLI and GUI
-        shell: pwsh
-        run: |
-          msbuild "$env:GITHUB_WORKSPACE\my-battery-driver.sln" /m /v:minimal /p:Configuration=Release /p:Platform=${{ matrix.platform }}
-          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed: $LASTEXITCODE" }
-
-      - name: Verify executable outputs
-        shell: pwsh
-        run: |
-          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
-          foreach ($file in @("UniversalBatteryManager.exe", "UniversalBatteryManagerGUI.exe")) {
-            $path = Join-Path $base $file
-            if (!(Test-Path $path)) { throw "Missing build output: $path" }
-            Write-Host "Verified: $path"
-          }
-
-      - name: Smoke test applications
-        shell: pwsh
-        run: |
-          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
-          & (Join-Path $base "UniversalBatteryManager.exe") --help
-          if ($LASTEXITCODE -ne 0) { throw "CLI help smoke test failed" }
-          & (Join-Path $base "UniversalBatteryManager.exe") --list-plans
-          if ($LASTEXITCODE -ne 0) { throw "Power plan smoke test failed" }
-          & (Join-Path $base "UniversalBatteryManagerGUI.exe") --smoke-test
-          if ($LASTEXITCODE -ne 0) { throw "GUI startup smoke test failed" }
+          Write-Host "All signed OEM packages were accepted into the Windows Driver Store."
 
       - name: Install Inno Setup
         shell: pwsh
         run: |
           $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
           $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $iscc)) {
-            choco install innosetup --yes --no-progress
-          }
+          if (!(Test-Path $iscc)) { choco install innosetup --yes --no-progress }
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
 
-      - name: Build single-file Setup.exe
+      - name: Build single-file driver installer
         shell: pwsh
         run: |
           $iss = Get-Content "UBM-Setup.iss.in" -Raw
-          $iss = $iss.Replace("@PLATFORM@", "${{ matrix.platform }}")
+          $iss = $iss.Replace("${{ matrix.platform }}", "${{ matrix.platform }}")
           Set-Content -Path "UBM-Setup.iss" -Value $iss -Encoding UTF8
-
           $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
           $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
           & $iscc "/O$env:GITHUB_WORKSPACE\dist" "$env:GITHUB_WORKSPACE\UBM-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
-
-          $setup = Join-Path $env:GITHUB_WORKSPACE "dist\UniversalBatteryManager-Setup-${{ matrix.platform }}.exe"
+          $setup = Join-Path $env:GITHUB_WORKSPACE "dist\IRBIS-NB64-Drivers-Setup-${{ matrix.platform }}.exe"
           if (!(Test-Path $setup)) { throw "Setup.exe was not created: $setup" }
-          Write-Host "Created installer: $setup"
+          Write-Host "Created driver installer: $setup"
 
-      - name: Upload single-file installer
+      - name: Upload single-file driver installer
         uses: actions/upload-artifact@v4
         with:
-          name: UniversalBatteryManager-Setup-${{ matrix.platform }}
-          path: dist/UniversalBatteryManager-Setup-${{ matrix.platform }}.exe
+          name: IRBIS-NB64-Drivers-Setup-${{ matrix.platform }}
+          path: dist/IRBIS-NB64-Drivers-Setup-${{ matrix.platform }}.exe
           if-no-files-found: error
