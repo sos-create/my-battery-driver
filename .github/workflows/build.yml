@@ -41,6 +41,7 @@ jobs:
             Select-Object FullName,Length
 
       - name: Validate installer script and package manifest
+        timeout-minutes: 3
         shell: pwsh
         run: |
           $script = "$env:GITHUB_WORKSPACE\driver\Install-IrbisNB64-Drivers.ps1"

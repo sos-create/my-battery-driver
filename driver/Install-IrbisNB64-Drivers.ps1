@@ -166,16 +166,18 @@ try {
 catch {
     Write-Log ('INSTALLATION ERROR: ' + $_.Exception.Message)
     Write-Log ('See full log: ' + $LogPath)
-    try {
-        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-        $message = "Driver installation did not complete successfully." + [Environment]::NewLine + [Environment]::NewLine +
-            $_.Exception.Message + [Environment]::NewLine + [Environment]::NewLine + "Log: $LogPath"
-        [System.Windows.Forms.MessageBox]::Show(
-            $message,
-            'IRBIS NB64 Driver Installer',
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Error
-        ) | Out-Null
-    } catch {}
+    if (-not $ValidateOnly) {
+        try {
+            Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+            $message = "Driver installation did not complete successfully." + [Environment]::NewLine + [Environment]::NewLine +
+                $_.Exception.Message + [Environment]::NewLine + [Environment]::NewLine + "Log: $LogPath"
+            [System.Windows.Forms.MessageBox]::Show(
+                $message,
+                'IRBIS NB64 Driver Installer',
+                [System.Windows.Forms.MessageBoxButtons]::OK,
+                [System.Windows.Forms.MessageBoxIcon]::Error
+            ) | Out-Null
+        } catch {}
+    }
     exit 1
 }
