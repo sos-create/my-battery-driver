@@ -61,7 +61,9 @@ try {
     }
 
     $driverText = Get-Content -LiteralPath $IntelInf -Raw
-    if ($driverText -notmatch '(?im)^\s*Class\s*=\s*Battery\s*
+    $hasBatteryClass = $driverText -match '(?im)^\s*Class\s*=\s*Battery\s*$'
+    $hasBatteryGuid = $driverText -match '(?im)^\s*ClassGuid\s*=\s*\{72631E54-78A4-11D0-BCF7-00AA00B7B32A\}\s*$'
+    if (-not $hasBatteryClass -or -not $hasBatteryGuid) {
         Stop-Recovery 'The bundled INF is not declared as a Windows Battery-class driver. Refusing installation.' 31
     }
 
