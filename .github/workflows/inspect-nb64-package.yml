@@ -1,0 +1,35 @@
+name: Inspect and test official Irbis NB64 driver package
+
+on:
+  push:
+    branches:
+      - nb64-driver-investigation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-and-test:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Inspect official NB64 package and verify signatures
+        shell: pwsh
+        run: |
+          .\driver\Inspect-IrbisNB64-Package.ps1
+
+      - name: Stage OEM battery and controller drivers in Windows VM
+        shell: pwsh
+        run: |
+          .\driver\Test-IrbisNB64-DriverInstall.ps1
+
+      - name: Upload reports and verified OEM driver packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: IRBIS-NB64-OEM-Driver-Installation-Test
+          path: nb64-investigation/
+          if-no-files-found: error
+          compression-level: 6

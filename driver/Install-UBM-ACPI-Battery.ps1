@@ -1,5 +1,5 @@
-# Universal Battery Manager - Intel Cherry Trail / ACPI battery setup
-# Install the signed Intel driver only if the exact ACPI\INT33FE hardware ID is present.
+# Universal Battery Manager - safe Intel ACPI battery-device installer.
+# Installs the signed Intel package only when a present device ID is declared by its INF.
 $ErrorActionPreference = 'Stop'
 $LogRoot = Join-Path $env:ProgramData 'UniversalBatteryManager\Logs'
 $LogPath = Join-Path $LogRoot 'ACPI-Battery-Recovery.log'
@@ -7,116 +7,129 @@ $IntelInf = Join-Path $PSScriptRoot 'IntelBatteryManagement\IntelBatteryManageme
 New-Item -ItemType Directory -Path $LogRoot -Force | Out-Null
 
 function Write-Log {
-    param([Parameter(Mandatory = $true)][string]$Message)
+    param([string]$Message)
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
     Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
     Write-Host $Message
 }
+
 function Stop-Recovery {
-    param([Parameter(Mandatory = $true)][string]$Message, [Parameter(Mandatory = $true)][int]$Code)
+    param([string]$Message, [int]$Code)
     Write-Log $Message
-    Write-Log "Log: $LogPath"
+    Write-Log ('Log: ' + $LogPath)
     exit $Code
+}
+
+function Get-DeviceIds {
+    param([string]$InstanceId)
+    $result = @()
+    foreach ($key in @('DEVPKEY_Device_HardwareIds', 'DEVPKEY_Device_CompatibleIds')) {
+        try {
+            $p = Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName $key -ErrorAction Stop
+            $result += @($p.Data | ForEach-Object { [string]$_ })
+        }
+        catch { }
+    }
+    return @($result | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
 }
 
 try {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        Stop-Recovery 'Administrator rights are required. Run Setup.exe as administrator.' 10
+        Stop-Recovery -Message 'Administrator rights are required.' -Code 10
     }
 
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
-    Write-Log ("Operating system: {0} (build {1})" -f $os.Caption, $os.BuildNumber)
-    Write-Log ("OS architecture: {0}" -f $os.OSArchitecture)
-
-    $cmBattSys = Join-Path $env:windir 'System32\drivers\CmBatt.sys'
-    if (Test-Path -LiteralPath $cmBattSys) {
-        Write-Log 'Microsoft inbox ACPI battery driver binary CmBatt.sys is present.'
-    }
-    else {
-        Write-Log 'WARNING: Windows inbox CmBatt.sys was not found. The standard ACPI battery stack may need Windows component repair.'
-    }
+    Write-Log ('OS: {0}; build {1}; architecture {2}' -f $os.Caption, $os.BuildNumber, $os.OSArchitecture)
 
     if (-not (Get-Command Get-PnpDevice -ErrorAction SilentlyContinue)) {
-        Stop-Recovery 'The Windows PnpDevice PowerShell module is unavailable; cannot safely match hardware IDs.' 13
+        Stop-Recovery -Message 'Get-PnpDevice is unavailable; safe hardware matching cannot continue.' -Code 13
+    }
+    if (-not (Test-Path -LiteralPath $IntelInf -PathType Leaf)) {
+        Stop-Recovery -Message ('Intel driver INF is missing: ' + $IntelInf) -Code 30
     }
 
-    $presentDevices = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
-    $intelNodes = @($presentDevices | Where-Object {
-        $_.InstanceId -match '^ACPI\\(?:INT33FE|VEN_INT&DEV_33FE)(\\|$)'
-    })
-
-    if ($intelNodes.Count -gt 0) {
-        Write-Log 'Intel Cherry Trail Battery Management Device (ACPI\INT33FE) detected.'
-        foreach ($node in $intelNodes) {
-            Write-Log ("Intel node: Name={0}; Status={1}; InstanceId={2}" -f $node.FriendlyName, $node.Status, $node.InstanceId)
-        }
-        if (-not (Test-Path -LiteralPath $IntelInf)) {
-            Stop-Recovery "The Intel ACPI\INT33FE device is present but its signed driver package is missing: $IntelInf" 30
-        }
-
-        $driverText = Get-Content -LiteralPath $IntelInf -Raw
-        if ($driverText -notmatch '(?i)ACPI\\INT33FE') {
-            Stop-Recovery 'The bundled Intel INF does not declare ACPI\INT33FE. Refusing to install it.' 31
-        }
-        Write-Log 'Installing the Intel Battery Management Device driver for the exact matching ACPI hardware ID...'
-        & "$env:windir\System32\pnputil.exe" /add-driver $IntelInf /install 2>&1 |
-            ForEach-Object { Write-Log ([string]$_) }
-        $installExit = $LASTEXITCODE
-        if ($installExit -ne 0) {
-            Stop-Recovery "PnPUtil could not install the Intel ACPI\INT33FE driver. Exit code: $installExit" 32
-        }
-        Write-Log 'PnPUtil accepted the signed Intel ACPI\INT33FE driver package.'
-    }
-    else {
-        Write-Log 'ACPI\INT33FE is not present. The Intel Battery Management driver was NOT force-installed.'
-        Write-Log 'This model may use a different battery controller; its exact hardware ID is required before adding another driver.'
+    $driverText = Get-Content -LiteralPath $IntelInf -Raw
+    $hasBatteryClass = $driverText -match '(?im)^\s*Class\s*=\s*Battery\s*$'
+    $hasBatteryGuid = $driverText -match '(?im)^\s*ClassGuid\s*=\s*\{72631E54-78A4-11D0-BCF7-00AA00B7B32A\}\s*$'
+    if (-not $hasBatteryClass -or -not $hasBatteryGuid) {
+        Stop-Recovery -Message 'The INF is not a Windows Battery-class driver. Installation refused.' -Code 31
     }
 
-    Write-Log 'Requesting Plug and Play device rescan...'
-    & "$env:windir\System32\pnputil.exe" /scan-devices 2>&1 |
-        ForEach-Object { Write-Log ([string]$_) }
-    Start-Sleep -Seconds 4
+    $expectedArch = 'NTx86'
+    if ([Environment]::Is64BitOperatingSystem) { $expectedArch = 'NTamd64' }
+    if ($driverText -notmatch [regex]::Escape($expectedArch)) {
+        Stop-Recovery -Message ('INF does not support this Windows architecture: ' + $expectedArch) -Code 11
+    }
 
-    $presentDevices = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
-    $batteryNodes = @($presentDevices | Where-Object {
-        $_.InstanceId -match '^ACPI\\(?:PNP0C0A|VEN_PNP&DEV_0C0A)(\\|$)' -or $_.Class -eq 'Battery'
-    })
-
-    if ($batteryNodes.Count -gt 0) {
-        foreach ($node in $batteryNodes) {
-            $problemCode = 0
-            try {
-                $problem = Get-PnpDeviceProperty -InstanceId $node.InstanceId -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction Stop
-                if ($null -ne $problem.Data) { $problemCode = [int]$problem.Data }
+    $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
+    $matches = @()
+    foreach ($device in $present) {
+        $ids = @(Get-DeviceIds -InstanceId $device.InstanceId)
+        foreach ($id in $ids) {
+            if ($driverText.IndexOf($id, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $matches += [pscustomobject]@{
+                    Name = $device.FriendlyName
+                    InstanceId = $device.InstanceId
+                    Status = $device.Status
+                    MatchedId = $id
+                }
+                break
             }
-            catch { }
-            Write-Log ("Battery device: Name={0}; Status={1}; ProblemCode={2}; InstanceId={3}" -f $node.FriendlyName, $node.Status, $problemCode, $node.InstanceId)
         }
     }
-    else {
-        Write-Log 'No present ACPI Control Method Battery (PNP0C0A) or Battery-class device was exposed after rescan.'
-    }
 
-    $win32Batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
-    if ($win32Batteries.Count -gt 0) {
-        foreach ($battery in $win32Batteries) {
-            Write-Log ("Battery telemetry: Name={0}; Charge={1}%; Status={2}; DesignCapacity={3}; FullChargeCapacity={4}" -f $battery.Name, $battery.EstimatedChargeRemaining, $battery.BatteryStatus, $battery.DesignCapacity, $battery.FullChargeCapacity)
+    if ($matches.Count -eq 0) {
+        Write-Log 'No present device Hardware ID or Compatible ID matches the Intel INF.'
+        Write-Log 'Driver installation skipped. No force-binding was attempted.'
+    }
+    else {
+        foreach ($m in $matches) {
+            Write-Log ('Matched device: {0}; {1}; ID={2}; Status={3}' -f $m.Name, $m.InstanceId, $m.MatchedId, $m.Status)
         }
-        Write-Log 'Windows now exposes at least one battery through Win32_Battery.'
-    }
-    else {
-        Write-Log 'Win32_Battery returned no telemetry. Installing the Intel device driver alone did not expose a Windows battery; inspect firmware ACPI methods and the exact I2C fuel-gauge device.'
+        $pnputil = Join-Path $env:windir 'System32\pnputil.exe'
+        $output = & $pnputil /add-driver $IntelInf /install 2>&1
+        $installExit = $LASTEXITCODE
+        foreach ($line in $output) { Write-Log ([string]$line) }
+        if ($installExit -ne 0 -and $installExit -ne 3010) {
+            Stop-Recovery -Message ('PnPUtil failed with exit code ' + $installExit) -Code 32
+        }
+        Write-Log 'Windows accepted the signed driver package. This alone does not prove battery telemetry.'
     }
 
-    Write-Log "Recovery log: $LogPath"
-    if ($win32Batteries.Count -gt 0) { exit 0 }
-    if ($intelNodes.Count -gt 0) { exit 40 }
+    $pnputil = Join-Path $env:windir 'System32\pnputil.exe'
+    $scanOutput = & $pnputil /scan-devices 2>&1
+    foreach ($line in $scanOutput) { Write-Log ([string]$line) }
+    Start-Sleep -Seconds 3
+
+    $batteryDevices = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Class -eq 'Battery' })
+    foreach ($device in $batteryDevices) {
+        $problem = 'unknown'
+        try {
+            $p = Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction Stop
+            $problem = [string]$p.Data
+        }
+        catch { }
+        Write-Log ('Battery PnP: {0}; Status={1}; ProblemCode={2}; InstanceId={3}' -f $device.FriendlyName, $device.Status, $problem, $device.InstanceId)
+    }
+
+    $batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
+    foreach ($battery in $batteries) {
+        Write-Log ('Battery telemetry: {0}; Charge={1}%; Status={2}' -f $battery.Name, $battery.EstimatedChargeRemaining, $battery.BatteryStatus)
+    }
+
+    if ($batteries.Count -gt 0) {
+        Write-Log 'Windows exposes battery telemetry.'
+        exit 0
+    }
+
+    Write-Log 'Windows exposes no Win32_Battery telemetry. Firmware ACPI methods or another controller may be required.'
+    if ($matches.Count -gt 0) { exit 40 }
     exit 41
 }
 catch {
-    Write-Log ("Unexpected recovery error: {0}" -f $_.Exception.Message)
-    Write-Log "Log: $LogPath"
+    Write-Log ('Unexpected error: ' + $_.Exception.Message)
+    Write-Log ('Log: ' + $LogPath)
     exit 99
 }
