@@ -27,7 +27,7 @@
 static HWND g_output;
 
 static const GUID GUID_UBM_BALANCED =
-{ 0x381b4222, 0xf694, 0x41f0, { 0x96, 0x85, 0xff, 0x5f, 0xf5, 0x5b, 0x26, 0x0e } };
+{ 0x381b4222, 0xf694, 0x41f0, { 0x96, 0x85, 0xff, 0x5b, 0xb2, 0x60, 0xdf, 0x2e } };
 static const GUID GUID_UBM_PERFORMANCE =
 { 0x8c5e7fda, 0xe8bf, 0x4a96, { 0x9a, 0x85, 0xa6, 0xe2, 0x3a, 0x8c, 0x63, 0x5c } };
 static const GUID GUID_UBM_SAVER =
@@ -425,9 +425,9 @@ static void RefreshDashboard(void)
 
     UBM_LoadExternalAdapters();
     ShowActivePowerPlan();
-    { size_t n=0,i; const UBM_ADAPTER_DESCRIPTOR* a=UBM_GetAdapterCatalog(&n); AddText(L"\\r\\n=== ADAPTER CATALOG ===\\r\\n"); for(i=0;i<n;++i) AddText(L"%ls: %ls\\r\\n",a[i].name,a[i].currentSupport); }
-    AddText(L"External adapter modules loaded: %llu\\r\\n", (unsigned long long)UBM_GetExternalAdapterCount());
-    { size_t ai; for (ai=0; ai<UBM_GetExternalAdapterCount(); ++ai) AddText(L"  Plugin: %ls\\r\\n", UBM_GetExternalAdapterName(ai)); }
+    { size_t n=0,i; const UBM_ADAPTER_DESCRIPTOR* a=UBM_GetAdapterCatalog(&n); AddText(L"\r\n=== ADAPTER CATALOG ===\r\n"); for(i=0;i<n;++i) AddText(L"%ls: %ls\r\n",a[i].name,a[i].currentSupport); }
+    AddText(L"External adapter modules loaded: %llu\r\n", (unsigned long long)UBM_GetExternalAdapterCount());
+    { size_t ai; for (ai=0; ai<UBM_GetExternalAdapterCount(); ++ai) AddText(L"  Plugin: %ls\r\n", UBM_GetExternalAdapterName(ai)); }
     ScanBatteryPnP();
     ScanBatteryInterfaces();
     ScanExternalAdapterDevices();
@@ -474,7 +474,6 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPA
         );
         SendMessageW(g_output, WM_SETFONT,
             (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
-        SetTimer(window, 1, 5000, NULL);
         RefreshDashboard();
         return 0;
 
@@ -482,10 +481,6 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPA
         if (g_output != NULL)
             MoveWindow(g_output, 12, 52,
                 LOWORD(lParam) - 24, HIWORD(lParam) - 64, TRUE);
-        return 0;
-
-    case WM_TIMER:
-        if (wParam == 1) RefreshDashboard();
         return 0;
 
     case WM_COMMAND:
@@ -499,7 +494,6 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPA
         break;
 
     case WM_DESTROY:
-        KillTimer(window, 1);
         PostQuitMessage(0);
         return 0;
     }
