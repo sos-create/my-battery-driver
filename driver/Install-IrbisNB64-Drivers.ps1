@@ -197,21 +197,22 @@ try {
         Write-Log ("BATTERY: Name={0}; Charge={1}%; Status={2}; BatteryStatus={3}" -f $battery.Name,$battery.EstimatedChargeRemaining,$battery.Status,$battery.BatteryStatus)
     }
 
-    # The Windows 10 battery-flyout performance slider is shown only while
-    # the Balanced plan (or a plan derived from it) is active.
+    # Read the active Windows power scheme for diagnostics only.
+    # Do not switch plans, power modes, battery saver, or AC/DC power settings.
     $powercfg = Join-Path $env:windir 'System32\powercfg.exe'
     if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
         $nativePowerCfg = Join-Path (Join-Path $env:windir 'Sysnative') 'powercfg.exe'
         if (Test-Path -LiteralPath $nativePowerCfg) { $powercfg = $nativePowerCfg }
     }
-    $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
-    $balancedResult = Invoke-ProcessWithTimeout -FilePath $powercfg -Arguments ('/setactive ' + $balancedGuid) -TimeoutSeconds 15
-    Write-Log ("BALANCED POWER PLAN: Exit={0}; {1}" -f $balancedResult.ExitCode,$balancedResult.Output)
-    if ($balancedResult.ExitCode -ne 0) {
-        $failures.Add("Could not activate the Windows Balanced power plan (exit $($balancedResult.ExitCode)).")
-    } else {
+    try {
         $activeResult = Invoke-ProcessWithTimeout -FilePath $powercfg -Arguments '/getactivescheme' -TimeoutSeconds 10
-        Write-Log ('ACTIVE POWER PLAN AFTER SETUP: ' + $activeResult.Output)
+        if ($activeResult.ExitCode -eq 0) {
+            Write-Log ('ACTIVE POWER PLAN (READ-ONLY; LEFT UNCHANGED): ' + $activeResult.Output)
+        } else {
+            Write-Log ('POWER PLAN QUERY WARNING: ' + $activeResult.Output)
+        }
+    } catch {
+        Write-Log ('POWER PLAN QUERY WARNING: ' + $_.Exception.Message)
     }
 
     # Windows brightness is handled by Monitor.sys through the display miniport
