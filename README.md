@@ -36,6 +36,18 @@ A separate workflow builds `IRBIS-NB64-Intel-HD-Graphics-x64.exe` and `IRBIS-NB6
 
 The graphics payload is based on Intel's signed Cherry Trail 15.40.5171 package. The installer keeps the Direct3D, OpenGL, video and OpenCL runtime libraries and checks that Windows stages the signed INF. It writes screen/brightness diagnostics to `%ProgramData%\IrbisNB64Graphics\Logs\Intel-Graphics-Installation.log`.
 
+## Lightweight display control application
+
+The graphics-only installer also installs a small native Win32 application named **IRBIS NB64 Display Control**. It is written in C++ and uses only Windows APIs and the built-in WMI brightness interface; it does not require .NET, Electron, a browser runtime, or a separate redistributable package.
+
+The application provides:
+- Screen brightness reading and adjustment through Windows WMI/ACPI when the laptop firmware exposes the required interface.
+- Supported display resolution and refresh-rate selection through the Windows display API.
+- Active display adapter and device identification.
+- A system-tray icon with open, refresh and exit commands.
+
+The application is installed in Program Files and receives a Start Menu shortcut. It does not create an automatic-start entry, background service, scheduled task or polling timer. It uses no periodic CPU time while idle. It replaces common display-control conveniences, not Intel's GPU driver or advanced color/video tuning panels. The signed Intel Direct3D/OpenGL/video components remain responsible for actual hardware acceleration.
+
 ## Important limitation
 
 Installing a signed driver cannot create missing firmware ACPI methods. If laptop firmware does not expose a compatible battery/control device, Windows may still show no battery percentage after driver installation. A restart may be needed after GPIO, I2C, or PMIC drivers are installed. The log records which hardware IDs Windows exposes and whether Win32_Battery telemetry appears.

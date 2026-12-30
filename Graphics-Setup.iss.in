@@ -32,6 +32,10 @@ Type: filesandordirs; Name: "{app}\Packages\*"
 [Files]
 Source: "driver\Install-IntelCherryTrailGraphics.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "driver\IntelCherryTrailGraphics\*"; DestDir: "{app}\Packages"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\IrbisDisplayControl.exe"; DestDir: "{autopf}\IRBIS NB64 Display Control"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\IRBIS NB64 Display Control"; Filename: "{autopf}\IRBIS NB64 Display Control\IrbisDisplayControl.exe"; WorkingDir: "{autopf}\IRBIS NB64 Display Control"
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

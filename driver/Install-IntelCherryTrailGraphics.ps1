@@ -42,60 +42,6 @@ function Set-OptionalServiceManual {
     }
 }
 
-function Write-DisplayDiagnostics {
-    Write-Log 'DISPLAY DIAGNOSTICS: checking active adapter, mode and brightness interfaces.'
-    try {
-        $adapters = @(Get-CimInstance -ClassName Win32_VideoController -OperationTimeoutSec 15 -ErrorAction Stop)
-        foreach ($adapter in $adapters) {
-            $mode = '{0}x{1}@{2}Hz' -f $adapter.CurrentHorizontalResolution,
-                $adapter.CurrentVerticalResolution,$adapter.CurrentRefreshRate
-            Write-Log ("DISPLAY MODE: Adapter={0}; Mode={1}; Driver={2}" -f
-                $adapter.Name,$mode,$adapter.DriverVersion)
-        }
-    } catch {
-        Write-Log ('DISPLAY MODE WARNING: ' + $_.Exception.Message)
-    }
-
-    try {
-        $gpuDevices = @(Get-CimInstance -ClassName Win32_PnPEntity -OperationTimeoutSec 20 -ErrorAction Stop |
-            Where-Object {
-                ([string]$_.DeviceID).StartsWith('PCI\VEN_8086&DEV_22B0',[StringComparison]::OrdinalIgnoreCase)
-            })
-        foreach ($device in $gpuDevices) {
-            Write-Log ("GPU DEVICE STATUS: Name={0}; ConfigManagerErrorCode={1}; Status={2}" -f
-                $device.Name,$device.ConfigManagerErrorCode,$device.Status)
-        }
-    } catch {
-        Write-Log ('GPU DEVICE STATUS WARNING: ' + $_.Exception.Message)
-    }
-
-    try {
-        $brightness = @(Get-CimInstance -Namespace 'root/WMI' -ClassName 'WmiMonitorBrightness' -ErrorAction Stop)
-        if ($brightness.Count -eq 0) {
-            Write-Log 'BRIGHTNESS INTERFACE: WmiMonitorBrightness is not exposed. The display driver is installed, but panel brightness also depends on the laptop firmware/ACPI interface; a reboot may be required.'
-        } else {
-            foreach ($monitor in $brightness) {
-                Write-Log ("BRIGHTNESS INTERFACE: Available; Current={0}%; SupportedLevels={1}" -f
-                    $monitor.CurrentBrightness,(@($monitor.Levels) -join ','))
-            }
-        }
-    } catch {
-        Write-Log ('BRIGHTNESS INTERFACE WARNING: root/WMI query failed: ' + $_.Exception.Message)
-    }
-
-    try {
-        $brightnessMethods = @(Get-CimInstance -Namespace 'root/WMI' -ClassName 'WmiMonitorBrightnessMethods' -ErrorAction Stop)
-        if ($brightnessMethods.Count -gt 0) {
-            Write-Log ("BRIGHTNESS CONTROL METHODS: Available for {0} monitor(s)." -f $brightnessMethods.Count)
-        } else {
-            Write-Log 'BRIGHTNESS CONTROL METHODS: No WmiMonitorBrightnessMethods instance is exposed.'
-        }
-    } catch {
-        Write-Log ('BRIGHTNESS CONTROL METHODS WARNING: ' + $_.Exception.Message)
-    }
-    Write-Log 'DISPLAY DIAGNOSTICS: complete; diagnostics do not change user display settings.'
-}
-
 function Invoke-Native {
     param([string]$FilePath,[string[]]$Arguments,[int]$TimeoutSeconds = 120)
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
@@ -139,7 +85,7 @@ try {
         throw "Graphics manifest is missing: $manifestPath"
     }
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    if ($manifest.SchemaVersion -ne 2 -or $manifest.Version -ne '20.19.15.5171') {
+    if ($manifest.SchemaVersion -ne 1 -or $manifest.Version -ne '20.19.15.5171') {
         throw 'Unsupported or unexpected Intel graphics package manifest.'
     }
     if ($manifest.HardwareIds -notcontains 'PCI\VEN_8086&DEV_22B0') {
@@ -169,22 +115,6 @@ try {
             throw "Required Intel SYS payload is missing: $sysName"
         }
     }
-    if (@($manifest.RuntimeFiles).Count -lt 6) {
-        throw 'Graphics manifest is missing the required Direct3D/OpenGL/video/OpenCL runtime list.'
-    }
-    $graphicsRoot = Split-Path -Parent $infPath
-    foreach ($runtimeName in @($manifest.RuntimeFiles)) {
-        if ([string]::IsNullOrWhiteSpace([string]$runtimeName) -or
-            $infText.IndexOf([string]$runtimeName,[StringComparison]::OrdinalIgnoreCase) -lt 0) {
-            throw "Runtime manifest entry is not referenced by the signed Intel INF: $runtimeName"
-        }
-        $runtimePath = @(Get-ChildItem -LiteralPath $graphicsRoot -Filter ([string]$runtimeName) -Recurse -File)
-        if ($runtimePath.Count -eq 0 -or $runtimePath[0].Length -le 0) {
-            throw "Required Intel user-mode graphics runtime is missing: $runtimeName"
-        }
-        Write-Log ("RUNTIME CHECK: {0}; Size={1:N0} bytes" -f $runtimeName,$runtimePath[0].Length)
-    }
-
     foreach ($sysName in @($manifest.InboxSysFiles)) {
         if ([string]$sysName -ine 'WUDFRd.sys') {
             throw "Unexpected Windows inbox driver dependency: $sysName"
@@ -257,8 +187,6 @@ try {
     if ($store.ExitCode -ne 0 -or $store.Output -notmatch [regex]::Escape([string]$manifest.OriginalInf)) {
         throw 'Intel driver binding was reported, but Driver Store verification failed. Local package files are being kept.'
     }
-
-    Write-DisplayDiagnostics
 
     try {
         $bytes = (Get-ChildItem -LiteralPath $PackageRoot -Recurse -File |

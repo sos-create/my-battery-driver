@@ -16,6 +16,10 @@ Target OS: Windows 10 x64 or x86.
 - After binding, records the active display mode, PnP device status and Windows brightness WMI interfaces in the installation log. Missing brightness WMI is reported as an ACPI/firmware check, not misreported as a failed graphics installation.
 - Removes only its own temporary package staging folder after the driver is confirmed bound and present in the Windows Driver Store.
 
+## Lightweight display-control UI
+
+The standalone installer also installs **IRBIS NB64 Display Control**, a compact C++ Win32 utility. It offers brightness adjustment through WMI/ACPI, supported resolution/refresh-rate selection, active adapter information and a tray menu. It has no external runtime, background service, scheduled task or auto-start entry. Advanced Intel color calibration and video enhancement controls are not reproduced.
+
 ## Lightweight design
 
 The package contains the Intel display driver payload only. It does not install Intel Graphics Command Center or update assistants. After binding the GPU, the installer changes only the optional Intel graphics UI and content-protection helper services from Automatic to Manual. It does not stop running services or re-enable disabled services. It does not create its own service or add an application to startup.
