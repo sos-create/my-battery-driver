@@ -11,7 +11,7 @@ This project builds a single Windows installer containing genuine driver package
 - Supports separate x86 and x64 Windows builds.
 - Asks Windows to match and bind drivers using normal PnP ranking and signature enforcement.
 - Uses the temporary payload under %ProgramData%\IrbisNB64DriverPackages\Packages only during installation. After every INF is verified in the Windows Driver Store, the duplicate payload is deleted to save eMMC space.
-- Changes only the optional Intel Graphics Control Panel and Content Protection HECI helper services to Manual start. The display kernel driver, Direct3D/OpenGL user-mode drivers, Intel DPTF/PMIC platform components, and Windows inbox ACPI battery stack are preserved.
+- Changes an optional Intel Graphics Control Panel or Content Protection HECI helper from Automatic to Manual only when that service is actually installed as Automatic. It never re-enables Disabled services or forcibly stops a running service. The display kernel driver, Direct3D/OpenGL user-mode drivers, Intel DPTF/PMIC platform components, and Windows inbox ACPI battery stack are preserved.
 - Writes the installation report to %ProgramData%\IrbisNB64Drivers\Logs\Driver-Installation.log.
 
 ## Driver location and binding
@@ -43,4 +43,4 @@ The installer also removes its local staging copy only after pnputil /enum-drive
 
 ## Build validation
 
-The Windows CI build verifies the pinned OEM archive, CAT signatures, INF/SYS catalog membership (including the graphics package), installer script syntax, and package staging in the Windows Driver Store on an x64 CI runner. The CI runner is not an Irbis NB64, so it cannot prove binding to the physical laptop or live charge telemetry.
+The Windows CI build verifies the pinned OEM archive, CAT signatures, INF/SYS catalog membership (including the graphics package), installer script syntax, and executes the full x64 installation script on an ephemeral Windows runner. The integration test checks PnPUtil exit status, Driver Store contents, Balanced plan setup, and removal of the duplicate temporary payload. The CI runner is not an Irbis NB64, so it cannot prove binding to the physical laptop or live charge telemetry.

@@ -61,26 +61,43 @@ jobs:
           & $script -PackageRoot "$env:GITHUB_WORKSPACE\driver\IrbisNB64" -ValidateOnly
           if ($LASTEXITCODE -ne 0) { throw "Driver package validation failed: $LASTEXITCODE" }
 
-      - name: Stage signed OEM packages in Windows Driver Store (x64 CI)
+      - name: Integration-test full installer and payload cleanup (x64 CI)
         if: matrix.platform == 'x64'
+        timeout-minutes: 10
         shell: pwsh
         run: |
-          $root = "$env:GITHUB_WORKSPACE\driver\IrbisNB64"
-          $manifest = Get-Content (Join-Path $root "driver-manifest.json") -Raw | ConvertFrom-Json
-          $pnputil = Join-Path $env:windir "System32\pnputil.exe"
-          foreach ($package in $manifest.Packages) {
-            $inf = Join-Path $root $package.Inf
-            Write-Host "Staging signed OEM INF: $inf"
-            & $pnputil /add-driver $inf
-            if ($LASTEXITCODE -ne 0) { throw "Windows rejected $($package.OriginalInf): $LASTEXITCODE" }
+          $sourceRoot = "$env:GITHUB_WORKSPACE\driver\IrbisNB64"
+          $testRoot = Join-Path $env:RUNNER_TEMP "ubm-installer-integration\Packages"
+          $script = "$env:GITHUB_WORKSPACE\driver\Install-IrbisNB64-Drivers.ps1"
+          $manifest = Get-Content (Join-Path $sourceRoot "driver-manifest.json") -Raw | ConvertFrom-Json
+
+          if (Test-Path $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
+          Copy-Item -Path (Join-Path $sourceRoot "*") -Destination $testRoot -Recurse -Force
+
+          # Run the actual installer in a child Windows PowerShell process so
+          # its exit code can be checked without terminating this CI step.
+          $windowsPowerShell = Join-Path $env:windir "System32\WindowsPowerShell\v1.0\powershell.exe"
+          & $windowsPowerShell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -PackageRoot $testRoot -NoUi
+          $installerExit = $LASTEXITCODE
+          if ($installerExit -ne 0) {
+            throw "Full installer integration test failed with exit code $installerExit"
           }
+
+          if (Test-Path -LiteralPath $testRoot) {
+            throw "Installer did not remove its temporary payload after Driver Store verification."
+          }
+
+          $pnputil = Join-Path $env:windir "System32\pnputil.exe"
           $driverStore = (& $pnputil /enum-drivers) -join [Environment]::NewLine
+          if ($LASTEXITCODE -ne 0) { throw "Could not enumerate Driver Store after installation." }
           foreach ($package in $manifest.Packages) {
-            if ($driverStore -notmatch [regex]::Escape($package.OriginalInf)) {
-              throw "Driver Store does not list $($package.OriginalInf) after staging."
+            if ($driverStore -notmatch [regex]::Escape([string]$package.OriginalInf)) {
+              throw "Driver Store does not list $($package.OriginalInf) after full installer execution."
             }
           }
-          Write-Host "All signed OEM packages were accepted into the Windows Driver Store."
+
+          Write-Host "PASS: full installer executed, all OEM INF packages are in Driver Store, and duplicate payload was removed."
 
       - name: Install Inno Setup
         shell: pwsh

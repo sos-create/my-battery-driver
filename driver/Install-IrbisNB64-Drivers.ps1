@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$PackageRoot,
-    [switch]$ValidateOnly
+    [switch]$ValidateOnly,
+    [switch]$NoUi
 )
 $ErrorActionPreference = 'Stop'
 $LogRoot = Join-Path $env:ProgramData 'IrbisNB64Drivers\Logs'
@@ -16,21 +17,26 @@ function Write-Log {
 }
 function Set-OptionalServiceManual {
     param([Parameter(Mandatory = $true)][string]$ServiceName)
-    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-    if ($null -eq $service) {
-        Write-Log ("OPTIONAL SERVICE NOT PRESENT: " + $ServiceName)
-        return
-    }
+
     try {
-        if ($service.Status -eq 'Running') {
-            Stop-Service -Name $ServiceName -Force -ErrorAction Stop
+        $filterName = $ServiceName.Replace("'","''")
+        $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $filterName + "'") -ErrorAction SilentlyContinue
+        if ($null -eq $service) {
+            Write-Log ("OPTIONAL SERVICE NOT PRESENT: " + $ServiceName)
+            return
         }
+
+        # Only convert Automatic to Manual. Never re-enable a Disabled service,
+        # and never stop a running graphics/HDCP service in the user's session.
+        if ($service.StartMode -notin @('Auto','Automatic')) {
+            Write-Log ("OPTIONAL SERVICE UNCHANGED: {0}; StartMode={1}; State={2}" -f $ServiceName,$service.StartMode,$service.State)
+            return
+        }
+
         Set-Service -Name $ServiceName -StartupType Manual -ErrorAction Stop
-        $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $ServiceName.Replace("'","''") + "'") -ErrorAction SilentlyContinue
+        $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $filterName + "'") -ErrorAction SilentlyContinue
         if ($null -ne $after) {
-            Write-Log ("OPTIONAL SERVICE: {0}; StartMode={1}; State={2}" -f $ServiceName,$after.StartMode,$after.State)
-        } else {
-            Write-Log ("OPTIONAL SERVICE SET TO MANUAL: " + $ServiceName)
+            Write-Log ("OPTIONAL SERVICE OPTIMIZED: {0}; StartMode={1}; State={2}" -f $ServiceName,$after.StartMode,$after.State)
         }
     }
     catch {
@@ -266,7 +272,7 @@ try {
 catch {
     Write-Log ('INSTALLATION ERROR: ' + $_.Exception.Message)
     Write-Log ('See full log: ' + $LogPath)
-    if (-not $ValidateOnly) {
+    if (-not $ValidateOnly -and -not $NoUi) {
         try {
             Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
             $message = "Driver installation did not complete successfully." + [Environment]::NewLine + [Environment]::NewLine +
