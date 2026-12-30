@@ -76,6 +76,97 @@ jobs:
             throw "Verified Intel driver package was not staged."
           }
 
+      - name: Test driver installation on GitHub Windows VM
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: |
+          $reportDir = Join-Path $env:GITHUB_WORKSPACE "vm-test"
+          New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+          $report = Join-Path $reportDir "Windows-VM-Driver-Test.txt"
+          "UBM Intel Battery Management driver test" | Set-Content $report
+          "Test time: $(Get-Date -Format o)" | Add-Content $report
+
+          $os = Get-CimInstance Win32_OperatingSystem
+          $computer = Get-CimInstance Win32_ComputerSystem
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          @(
+            "OS: $($os.Caption) $($os.Version) build $($os.BuildNumber)",
+            "OS architecture: $($os.OSArchitecture)",
+            "Computer model: $($computer.Manufacturer) $($computer.Model)",
+            "CPU exposed by VM: $($cpu.Name)",
+            "Visible RAM (GB): $([math]::Round($computer.TotalPhysicalMemory / 1GB, 2))"
+          ) | Add-Content $report
+
+          $inf = Join-Path $env:GITHUB_WORKSPACE "driver\IntelBatteryManagement\IntelBatteryManagement.inf"
+          if (!(Test-Path $inf)) { throw "Intel INF missing: $inf" }
+
+          $before = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object {
+            $_.InstanceId -match '^ACPI\\INT33FE(\\|$)'
+          })
+          "ACPI\INT33FE before installation: $($before.Count) device(s)" | Add-Content $report
+          foreach ($device in $before) {
+            "Before: $($device.FriendlyName) | $($device.Status) | $($device.InstanceId)" | Add-Content $report
+          }
+
+          $pnputil = Join-Path $env:windir "System32\pnputil.exe"
+          "Running: pnputil /add-driver IntelBatteryManagement.inf /install" | Add-Content $report
+          $installOutput = & $pnputil /add-driver $inf /install 2>&1
+          $installOutput | ForEach-Object {
+            Write-Host $_
+            Add-Content -Path $report -Value ([string]$_)
+          }
+          $installExit = $LASTEXITCODE
+          "PnPUtil exit code: $installExit" | Add-Content $report
+          if ($installExit -ne 0) { throw "PnPUtil driver staging failed: $installExit" }
+
+          Start-Sleep -Seconds 3
+          $driverStore = & $pnputil /enum-drivers 2>&1
+          $driverStoreText = $driverStore -join [Environment]::NewLine
+          if ($driverStoreText -notmatch '(?i)IntelBatteryManagement\.inf') {
+            throw "IntelBatteryManagement.inf was not found in the Windows Driver Store after installation."
+          }
+          "Driver Store verification: IntelBatteryManagement.inf is present." | Add-Content $report
+
+          $after = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object {
+            $_.InstanceId -match '^ACPI\\INT33FE(\\|$)'
+          })
+          "ACPI\INT33FE after installation: $($after.Count) device(s)" | Add-Content $report
+          foreach ($device in $after) {
+            "After: $($device.FriendlyName) | $($device.Status) | $($device.InstanceId)" | Add-Content $report
+            try {
+              $infPath = (Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_DriverInfPath' -ErrorAction Stop).Data
+              $problem = (Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction Stop).Data
+              "Bound INF: $infPath | PnP problem code: $problem" | Add-Content $report
+            }
+            catch {
+              "Could not read all device properties: $($_.Exception.Message)" | Add-Content $report
+            }
+          }
+
+          $batteries = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+          "Win32_Battery devices exposed by VM: $($batteries.Count)" | Add-Content $report
+          foreach ($battery in $batteries) {
+            "Battery: $($battery.Name) | Charge=$($battery.EstimatedChargeRemaining)% | Status=$($battery.BatteryStatus)" | Add-Content $report
+          }
+
+          if ($after.Count -eq 0) {
+            "RESULT: package was staged successfully, but this VM has no ACPI\INT33FE device. Driver binding and battery telemetry cannot be tested on this VM." | Add-Content $report
+            Write-Warning "No ACPI\INT33FE virtual hardware is exposed; only Driver Store installation was tested."
+          }
+          else {
+            "RESULT: matching hardware ID exists in this VM; inspect PnP status and bound INF above." | Add-Content $report
+          }
+
+          Get-Content $report
+
+      - name: Upload Windows VM driver test report
+        if: always() && matrix.platform == 'x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: UBM-Windows-VM-Driver-Test
+          path: vm-test/Windows-VM-Driver-Test.txt
+          if-no-files-found: warn
+
       - name: Build CLI and GUI
         shell: pwsh
         run: |
