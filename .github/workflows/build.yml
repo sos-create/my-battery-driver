@@ -87,7 +87,7 @@ jobs:
         shell: pwsh
         run: |
           $iss = Get-Content "UBM-Setup.iss.in" -Raw
-          $iss = $iss.Replace("${{ matrix.platform }}", "${{ matrix.platform }}")
+          $iss = $iss.Replace("@PLATFORM@", "${{ matrix.platform }}")
           Set-Content -Path "UBM-Setup.iss" -Value $iss -Encoding UTF8
           $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
           $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
