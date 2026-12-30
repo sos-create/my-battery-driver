@@ -1,9 +1,7 @@
 param(
-    [string]$ArchiveUrl = 'https://download.irbis.su/%23fw.cloudbooks.windows/Cloudbook%20IRBIS%20NB64/DRIVERS_NB64.zip',
     [string]$OutputDirectory = 'nb64-investigation'
 )
 $ErrorActionPreference = 'Stop'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = (Resolve-Path '.').Path
 $out = Join-Path $root $OutputDirectory
 $work = Join-Path $env:RUNNER_TEMP 'irbis-nb64'
@@ -11,20 +9,28 @@ $zip = Join-Path $work 'DRIVERS_NB64.zip'
 $expanded = Join-Path $work 'expanded'
 New-Item -ItemType Directory -Force -Path $work,$out | Out-Null
 
-Write-Host "Downloading official NB64 package: $ArchiveUrl"
+$urls = @(
+    'https://download.irbis.su/%23fw.cloudbooks.windows/Cloudbook%20IRBIS%20NB64/DRIVERS_NB64.zip',
+    'http://download.irbis.su/%23fw.cloudbooks.windows/Cloudbook%20IRBIS%20NB64/DRIVERS_NB64.zip',
+    'ftp://ftp.irbis.su/%23fw.cloudbooks.windows/Cloudbook%20IRBIS%20NB64/DRIVERS_NB64.zip'
+)
 $downloaded = $false
-for ($attempt = 1; $attempt -le 3; $attempt++) {
-    try {
-        Invoke-WebRequest -Uri $ArchiveUrl -OutFile $zip -UseBasicParsing
-        if ((Get-Item -LiteralPath $zip).Length -lt 1MB) { throw 'Downloaded archive is unexpectedly small.' }
+foreach ($url in $urls) {
+    Write-Host "Trying official Irbis source: $url"
+    $curlArgs = @('--fail','--location','--show-error','--retry','1','--connect-timeout','30','--max-time','1200','--output',$zip)
+    if ($url.StartsWith('https://')) { $curlArgs += '--ssl-no-revoke' }
+    $curlArgs += $url
+    & curl.exe @curlArgs
+    $curlExit = $LASTEXITCODE
+    if ($curlExit -eq 0 -and (Test-Path -LiteralPath $zip) -and (Get-Item -LiteralPath $zip).Length -gt 1MB) {
         $downloaded = $true
+        Write-Host "Download succeeded from $url"
         break
-    } catch {
-        Write-Warning "Download attempt $attempt failed: $($_.Exception.Message)"
-        if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
     }
+    Write-Warning "Source failed (curl exit $curlExit): $url"
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
 }
-if (-not $downloaded) { throw 'Could not download the official NB64 driver archive.' }
+if (-not $downloaded) { throw 'All official Irbis HTTPS, HTTP and FTP download endpoints failed.' }
 
 $archiveInfo = Get-Item -LiteralPath $zip
 $sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
