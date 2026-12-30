@@ -65,11 +65,13 @@ try {
     if ($manifest.HardwareIds -notcontains 'PCI\VEN_8086&DEV_22B0') {
         throw 'Manifest does not target the Intel Cherry Trail graphics device.'
     }
-    if ([Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'x64') {
-        throw 'The Win32 graphics package cannot be installed on 64-bit Windows.'
-    }
-    if (-not [Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'Win32') {
-        throw 'The x64 graphics package cannot be installed on 32-bit Windows.'
+    if (-not $ValidateOnly) {
+        if ([Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'x64') {
+            throw 'The Win32 graphics package cannot be installed on 64-bit Windows.'
+        }
+        if (-not [Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'Win32') {
+            throw 'The x64 graphics package cannot be installed on 32-bit Windows.'
+        }
     }
 
     $infPath = Join-Path $PackageRoot ([string]$manifest.Inf)
