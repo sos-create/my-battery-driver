@@ -21,9 +21,13 @@ The installer does not launch the former Universal Battery Manager diagnostic GU
 
 ## Included OEM package families
 
-The build selects signed packages for Intel Battery Management (ACPI\INT33FE), Intel GPIO, Intel I2C, Intel PMIC, and Intel DPTF ACPI / CPU / PCH / ESIF when the OEM package contains a matching architecture and expected device IDs.
+The build selects signed packages for Intel Battery Management (ACPI\INT33FE), Intel HD Graphics for the Cherry Trail GPU (PCI\VEN_8086&DEV_22B0), Intel GPIO, Intel I2C, Intel PMIC, and Intel DPTF ACPI / CPU / PCH / ESIF when the OEM package contains a matching architecture and expected device IDs.
+
+The Intel graphics package is included so Windows can use the display miniport brightness-control interface. Windows brightness still depends on the graphics driver or firmware ACPI _BCL/_BCM methods exposing a working control path; the installer logs the video adapter and WMI brightness interfaces it can see.
 
 Windows binds a package only when the hardware IDs match. The installer does not force a driver onto an unrelated device and does not remove Microsoft's inbox ACPI battery drivers.
+
+After installation, the installer selects the standard Balanced power plan. This is required for the Windows 10 battery-flyout performance slider to appear; the user can then click the battery icon on the taskbar and move the built-in slider. Windows 10 requires version 1709 or later and supported Intel/AMD hardware for this slider.
 
 ## Important limitation
 
@@ -31,4 +35,4 @@ Installing a signed driver cannot create missing firmware ACPI methods. If lapto
 
 ## Build validation
 
-The Windows CI build verifies the pinned OEM archive, CAT signatures, INF/SYS catalog membership, installer script syntax, and package staging in the Windows Driver Store on an x64 CI runner. The CI runner is not an Irbis NB64, so it cannot prove binding to the physical laptop or live charge telemetry.
+The Windows CI build verifies the pinned OEM archive, CAT signatures, INF/SYS catalog membership (including the graphics package), installer script syntax, and package staging in the Windows Driver Store on an x64 CI runner. The CI runner is not an Irbis NB64, so it cannot prove binding to the physical laptop or live charge telemetry.

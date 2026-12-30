@@ -36,8 +36,10 @@ $signtoolItem = Get-ChildItem -LiteralPath $kitRoot -Filter 'signtool.exe' -Recu
 if ($null -eq $signtoolItem) { throw 'Windows SDK signtool.exe was not found; driver signature validation is mandatory.' }
 $signtool = $signtoolItem.FullName
 
+$graphicsInf = if ($Platform -eq 'x64') { 'igdlh64.inf' } else { 'igdlh.inf' }
 $targets = @(
     [pscustomobject]@{ Name='IntelBatteryManagement'; Inf='IntelBatteryManagement.inf'; Ids=@('ACPI\INT33FE'); Required=$true },
+    [pscustomobject]@{ Name='IntelGraphics'; Inf=$graphicsInf; Ids=@('PCI\VEN_8086&DEV_22B0'); Required=$true },
     [pscustomobject]@{ Name='IntelGPIO'; Inf='iagpioe.inf'; Ids=@('ACPI\INT33FF'); Required=$false },
     [pscustomobject]@{ Name='IntelI2C'; Inf='iai2ce.inf'; Ids=@('ACPI\808622C1'); Required=$false },
     [pscustomobject]@{ Name='IntelPMIC'; Inf='pmic.inf'; Ids=@('ACPI\VEN_INT&DEV_33F4','ACPI\VEN_INT&DEV_33F5','ACPI\VEN_INT&DEV_33FD','ACPI\VEN_INT&DEV_34D3'); Required=$false },

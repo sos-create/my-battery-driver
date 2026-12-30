@@ -152,6 +152,39 @@ try {
         Write-Log ("BATTERY: Name={0}; Charge={1}%; Status={2}; BatteryStatus={3}" -f $battery.Name,$battery.EstimatedChargeRemaining,$battery.Status,$battery.BatteryStatus)
     }
 
+    # The Windows 10 battery-flyout performance slider is shown only while
+    # the Balanced plan (or a plan derived from it) is active.
+    $powercfg = Join-Path $env:windir 'System32\powercfg.exe'
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $nativePowerCfg = Join-Path (Join-Path $env:windir 'Sysnative') 'powercfg.exe'
+        if (Test-Path -LiteralPath $nativePowerCfg) { $powercfg = $nativePowerCfg }
+    }
+    $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
+    $balancedResult = Invoke-ProcessWithTimeout -FilePath $powercfg -Arguments ('/setactive ' + $balancedGuid) -TimeoutSeconds 15
+    Write-Log ("BALANCED POWER PLAN: Exit={0}; {1}" -f $balancedResult.ExitCode,$balancedResult.Output)
+    if ($balancedResult.ExitCode -ne 0) {
+        $failures.Add("Could not activate the Windows Balanced power plan (exit $($balancedResult.ExitCode)).")
+    } else {
+        $activeResult = Invoke-ProcessWithTimeout -FilePath $powercfg -Arguments '/getactivescheme' -TimeoutSeconds 10
+        Write-Log ('ACTIVE POWER PLAN AFTER SETUP: ' + $activeResult.Output)
+    }
+
+    # Windows brightness is handled by Monitor.sys through the display miniport
+    # brightness interface or the firmware ACPI _BCL/_BCM/_BQC methods.
+    $videoAdapters = @(Get-CimInstance -ClassName Win32_VideoController -OperationTimeoutSec 10 -ErrorAction SilentlyContinue)
+    foreach ($adapter in $videoAdapters) {
+        Write-Log ("DISPLAY ADAPTER: Name={0}; Driver={1}; Version={2}; PNP={3}" -f $adapter.Name,$adapter.AdapterCompatibility,$adapter.DriverVersion,$adapter.PNPDeviceID)
+    }
+    $brightnessDevices = @(Get-CimInstance -Namespace 'root\WMI' -ClassName WmiMonitorBrightness -OperationTimeoutSec 10 -ErrorAction SilentlyContinue)
+    $brightnessMethods = @(Get-CimInstance -Namespace 'root\WMI' -ClassName WmiMonitorBrightnessMethods -OperationTimeoutSec 10 -ErrorAction SilentlyContinue)
+    Write-Log ("DISPLAY BRIGHTNESS: WmiMonitorBrightness={0}; WmiMonitorBrightnessMethods={1}" -f $brightnessDevices.Count,$brightnessMethods.Count)
+    foreach ($display in $brightnessDevices) {
+        Write-Log ("DISPLAY LEVEL: Active={0}; Current={1}%; Instance={2}" -f $display.Active,$display.CurrentBrightness,$display.InstanceName)
+    }
+    if ($brightnessMethods.Count -eq 0) {
+        Write-Log 'WARNING: Windows did not expose a WMI brightness-control interface. Check the Intel graphics driver binding and firmware ACPI brightness methods.'
+    }
+
     if ($failures.Count -gt 0) {
         foreach ($failure in $failures) { Write-Log ('ERROR: ' + $failure) }
         throw 'One or more OEM driver packages could not be staged. See the installation log.'

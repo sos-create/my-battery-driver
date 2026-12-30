@@ -37,6 +37,12 @@ jobs:
           if (!(Test-Path "$env:GITHUB_WORKSPACE\driver\IrbisNB64\driver-manifest.json")) {
             throw "Signed OEM driver manifest was not created."
           }
+          $manifest = Get-Content "$env:GITHUB_WORKSPACE\driver\IrbisNB64\driver-manifest.json" -Raw | ConvertFrom-Json
+          foreach ($requiredPackage in @("IntelBatteryManagement", "IntelGraphics")) {
+            if (@($manifest.Packages | Where-Object Name -eq $requiredPackage).Count -ne 1) {
+              throw "Required OEM package is missing from the manifest: $requiredPackage"
+            }
+          }
           Get-ChildItem "$env:GITHUB_WORKSPACE\driver\IrbisNB64" -Recurse -File |
             Select-Object FullName,Length
 
