@@ -10,7 +10,8 @@ This project builds a single Windows installer containing genuine driver package
 - Verifies the vendor-signed CAT catalog and its INF/SYS membership before packaging.
 - Supports separate x86 and x64 Windows builds.
 - Asks Windows to match and bind drivers using normal PnP ranking and signature enforcement.
-- Stores the source packages under %ProgramData%\IrbisNB64DriverPackages\Packages. Windows copies installed packages into its managed Driver Store.
+- Uses the temporary payload under %ProgramData%\IrbisNB64DriverPackages\Packages only during installation. After every INF is verified in the Windows Driver Store, the duplicate payload is deleted to save eMMC space.
+- Changes only the optional Intel Graphics Control Panel and Content Protection HECI helper services to Manual start. The display kernel driver, Direct3D/OpenGL user-mode drivers, Intel DPTF/PMIC platform components, and Windows inbox ACPI battery stack are preserved.
 - Writes the installation report to %ProgramData%\IrbisNB64Drivers\Logs\Driver-Installation.log.
 
 ## Driver location and binding
@@ -32,6 +33,13 @@ After installation, the installer selects the standard Balanced power plan. This
 ## Important limitation
 
 Installing a signed driver cannot create missing firmware ACPI methods. If laptop firmware does not expose a compatible battery/control device, Windows may still show no battery percentage after driver installation. A restart may be needed after GPIO, I2C, or PMIC drivers are installed. The log records which hardware IDs Windows exposes and whether Win32_Battery telemetry appears.
+
+
+## Low-resource startup mode
+
+The Intel INF package is kept intact and signed; it is not repacked or altered. After installation, the Intel Graphics Control Panel service and Intel Content Protection HECI helper are changed from Automatic to Manual start. This avoids starting optional UI/DRM helpers at every boot while allowing them to be started on demand. The kernel display miniport and Direct3D/OpenGL components remain installed, so normal GPU rendering and resolution changes are not disabled. Intel DPTF platform/thermal packages are left at their OEM defaults because they participate in CPU thermal and power management.
+
+The installer also removes its local staging copy only after pnputil /enum-drivers confirms that all original INF packages are in the Windows Driver Store. This avoids keeping an extra copy of the large graphics payload in ProgramData.
 
 ## Build validation
 

@@ -14,6 +14,30 @@ function Write-Log {
     Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
     Write-Host $line
 }
+function Set-OptionalServiceManual {
+    param([Parameter(Mandatory = $true)][string]$ServiceName)
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -eq $service) {
+        Write-Log ("OPTIONAL SERVICE NOT PRESENT: " + $ServiceName)
+        return
+    }
+    try {
+        if ($service.Status -eq 'Running') {
+            Stop-Service -Name $ServiceName -Force -ErrorAction Stop
+        }
+        Set-Service -Name $ServiceName -StartupType Manual -ErrorAction Stop
+        $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $ServiceName.Replace("'","''") + "'") -ErrorAction SilentlyContinue
+        if ($null -ne $after) {
+            Write-Log ("OPTIONAL SERVICE: {0}; StartMode={1}; State={2}" -f $ServiceName,$after.StartMode,$after.State)
+        } else {
+            Write-Log ("OPTIONAL SERVICE SET TO MANUAL: " + $ServiceName)
+        }
+    }
+    catch {
+        Write-Log ("OPTIONAL SERVICE WARNING: {0}; {1}" -f $ServiceName,$_.Exception.Message)
+    }
+}
+
 function Invoke-ProcessWithTimeout {
     param([string]$FilePath,[string]$Arguments,[int]$TimeoutSeconds = 120)
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
@@ -118,6 +142,12 @@ try {
         }
     }
 
+    # Keep Intel display acceleration and resolution switching intact, but do not
+    # run the optional Control Panel and protected-content HECI helpers at boot.
+    # Manual start allows Windows/Intel components to start them when needed.
+    Set-OptionalServiceManual -ServiceName 'igfxCUIService2.0.0.0'
+    Set-OptionalServiceManual -ServiceName 'cphs'
+
     try {
         $scan = Invoke-ProcessWithTimeout -FilePath $pnputil -Arguments '/scan-devices' -TimeoutSeconds 45
         Write-Log ("DEVICE SCAN EXIT: {0}; {1}" -f $scan.ExitCode,$scan.Output)
@@ -189,6 +219,32 @@ try {
         foreach ($failure in $failures) { Write-Log ('ERROR: ' + $failure) }
         throw 'One or more OEM driver packages could not be staged. See the installation log.'
     }
+
+    # PnPUtil has copied accepted OEM packages into the Windows Driver Store.
+    # Verify that every original INF is present before deleting the staging copy.
+    $storeResult = Invoke-ProcessWithTimeout -FilePath $pnputil -Arguments '/enum-drivers' -TimeoutSeconds 30
+    if ($storeResult.ExitCode -ne 0) {
+        throw ("Could not verify the Windows Driver Store; keeping source packages for recovery. " + $storeResult.Output)
+    }
+    $missingStorePackages = [System.Collections.Generic.List[string]]::new()
+    foreach ($package in $packages) {
+        if ($storeResult.Output -notmatch [regex]::Escape([string]$package.OriginalInf)) {
+            $missingStorePackages.Add([string]$package.OriginalInf)
+        }
+    }
+    if ($missingStorePackages.Count -gt 0) {
+        throw ("The following OEM packages were not verified in Driver Store; keeping source files: " + ($missingStorePackages -join ', '))
+    }
+    try {
+        $stagedBytes = (Get-ChildItem -LiteralPath $PackageRoot -Recurse -File -ErrorAction Stop |
+            Measure-Object -Property Length -Sum).Sum
+        Remove-Item -LiteralPath $PackageRoot -Recurse -Force -ErrorAction Stop
+        Write-Log ("LOCAL PACKAGE CACHE REMOVED: {0:N1} MiB; verified packages remain in Windows Driver Store." -f ($stagedBytes / 1MB))
+    }
+    catch {
+        Write-Log ("LOCAL PACKAGE CACHE WARNING: packages are installed, but local files could not be removed: " + $_.Exception.Message)
+    }
+
     if ($rebootRequired) {
         Write-Log 'Windows reported that a restart is required to complete driver installation.'
     }
