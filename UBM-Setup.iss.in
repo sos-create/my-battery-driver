@@ -1,5 +1,5 @@
 #define ProductName "Universal Battery Manager"
-#define ProductVersion "0.4.0"
+#define ProductVersion "0.5.0"
 #define TargetPlatform "@PLATFORM@"
 
 [Setup]
@@ -16,11 +16,11 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
 Uninstallable=yes
-ArchitecturesInstallIn64BitMode=x64
 #if TargetPlatform == "x64"
+ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
 #else
-ArchitecturesAllowed=x86 x64
+ArchitecturesAllowed=x86
 #endif
 DisableProgramGroupPage=yes
 UninstallDisplayName=Universal Battery Manager
@@ -29,11 +29,12 @@ UninstallDisplayName=Universal Battery Manager
 Source: "artifacts\{#TargetPlatform}\Release\UniversalBatteryManager.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "artifacts\{#TargetPlatform}\Release\UniversalBatteryManagerGUI.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "driver\Install-UBM-ACPI-Battery.ps1"; DestDir: "{app}\driver"; Flags: ignoreversion
+Source: "driver\IntelBatteryManagement\*"; DestDir: "{app}\driver\IntelBatteryManagement"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Universal Battery Manager"; Filename: "{app}\UniversalBatteryManagerGUI.exe"
 Name: "{autoprograms}\Universal Battery Manager (console)"; Filename: "{app}\UniversalBatteryManager.exe"
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\driver\Install-UBM-ACPI-Battery.ps1"""; StatusMsg: "Repairing and re-enumerating the Windows ACPI battery driver..."; Flags: runhidden waituntilterminated
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\driver\Install-UBM-ACPI-Battery.ps1"""; StatusMsg: "Installing the matching Intel battery controller driver and checking ACPI battery devices..."; Flags: runhidden waituntilterminated
 Filename: "{app}\UniversalBatteryManagerGUI.exe"; Description: "Launch Universal Battery Manager"; Flags: postinstall nowait skipifsilent

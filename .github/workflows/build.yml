@@ -30,7 +30,7 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Validate source files and recovery script
+      - name: Validate source files and recovery scripts
         shell: pwsh
         run: |
           $required = @(
@@ -45,6 +45,7 @@ jobs:
             "UniversalBatteryManagerGUI.vcxproj",
             "UBM-Setup.iss.in",
             "driver\Install-UBM-ACPI-Battery.ps1",
+            "driver\Download-IntelBatteryManagement.ps1",
             "README.md"
           )
           foreach ($file in $required) {
@@ -52,14 +53,28 @@ jobs:
             Write-Host "Found: $file"
           }
 
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD "driver\Install-UBM-ACPI-Battery.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.Message }
-            throw "Recovery PowerShell script has syntax errors."
+          foreach ($script in @(
+            "driver\Install-UBM-ACPI-Battery.ps1",
+            "driver\Download-IntelBatteryManagement.ps1"
+          )) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax errors in $script"
+            }
+            Write-Host "PowerShell syntax valid: $script"
           }
-          Write-Host "Recovery script syntax is valid."
+
+      - name: Download and verify Intel battery controller driver
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:GITHUB_WORKSPACE "driver\IntelBatteryManagement"
+          & "$env:GITHUB_WORKSPACE\driver\Download-IntelBatteryManagement.ps1" -Platform "${{ matrix.platform }}" -Destination $destination
+          if (!(Test-Path (Join-Path $destination "IntelBatteryManagement.inf"))) {
+            throw "Verified Intel driver package was not staged."
+          }
 
       - name: Build CLI and GUI
         shell: pwsh
@@ -91,7 +106,8 @@ jobs:
       - name: Install Inno Setup
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) {
             choco install innosetup --yes --no-progress
           }
@@ -104,7 +120,8 @@ jobs:
           $iss = $iss.Replace("@PLATFORM@", "${{ matrix.platform }}")
           Set-Content -Path "UBM-Setup.iss" -Value $iss -Encoding UTF8
 
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
           & $iscc "/O$env:GITHUB_WORKSPACE\dist" "$env:GITHUB_WORKSPACE\UBM-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
 
