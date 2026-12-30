@@ -120,6 +120,15 @@ try {
         }
     }
 
+    $acpiBatteryNodes = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPDeviceID LIKE 'ACPI\\PNP0C0A%'" -OperationTimeoutSec 10 -ErrorAction Stop)
+    Write-Log ('Standard ACPI Control Method Battery (ACPI\PNP0C0A) devices found: ' + $acpiBatteryNodes.Count)
+    foreach ($node in $acpiBatteryNodes) {
+        $driver = Get-InstalledDriverInfo -InstanceId ([string]$node.PNPDeviceID)
+        Write-Log ('ACPI BATTERY: Name={0}; PNP={1}; Status={2}; Problem={3}; Service={4}; INF={5}; Version={6}; Provider={7}' -f $node.Name,$node.PNPDeviceID,$node.Status,$node.ConfigManagerErrorCode,$driver.Service,$driver.InfPath,$driver.Version,$driver.Provider)
+        foreach ($hwid in @($node.HardwareID)) { Write-Log ('  HardwareID=' + [string]$hwid) }
+        foreach ($compatId in @($node.CompatibleID)) { Write-Log ('  CompatibleID=' + [string]$compatId) }
+    }
+
     $intelNodes = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPDeviceID LIKE 'ACPI\\INT33FE%'" -OperationTimeoutSec 10 -ErrorAction Stop)
     $intelNodes = @($intelNodes | Where-Object { $_.PNPDeviceID -match '^ACPI\\INT33FE(\\|$)' })
     Write-Log ('Exact ACPI\INT33FE devices found: ' + $intelNodes.Count)
