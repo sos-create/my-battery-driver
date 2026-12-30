@@ -28,7 +28,7 @@ The Intel graphics package is included so Windows can use the display miniport b
 
 Windows binds a package only when the hardware IDs match. The installer does not force a driver onto an unrelated device and does not remove Microsoft's inbox ACPI battery drivers.
 
-After installation, the installer selects the standard Balanced power plan. This is required for the Windows 10 battery-flyout performance slider to appear; the user can then click the battery icon on the taskbar and move the built-in slider. Windows 10 requires version 1709 or later and supported Intel/AMD hardware for this slider.
+The installer does not change the active Windows power plan, battery saver, performance slider, or AC/DC power settings. It only reads the current power-plan name for the installation log. You remain in control of Windows battery and performance modes and can change them yourself at any time.
 
 ## Separate graphics-only installer
 
@@ -67,11 +67,11 @@ The installer also removes its local staging copy only after pnputil /enum-drive
 
 ## Build validation
 
-The Windows CI build verifies the pinned OEM archive, CAT signatures, INF/SYS catalog membership (including the graphics package), installer script syntax, and executes the full x64 installation script on an ephemeral Windows runner. The integration test checks PnPUtil exit status, Driver Store contents, Balanced plan setup, and removal of the duplicate temporary payload. The CI runner is not an Irbis NB64, so it cannot prove binding to the physical laptop or live charge telemetry.
+The Windows CI build verifies the pinned OEM archive, CAT signatures, INF/SYS catalog membership (including the graphics package), installer script syntax, and executes the full x64 installation script on an ephemeral Windows runner. The integration test checks PnPUtil exit status, Driver Store contents, preservation of the power plan active before installation, and removal of the duplicate temporary payload. The CI runner is not an Irbis NB64, so it cannot prove binding to the physical laptop or live charge telemetry.
 
 
 ## Windows component integration tests
 
-The CI workflows also run `tests/Test-Windows-Components.ps1` on Windows Server 2022 runners. It checks the live Windows CIM/WMI provider, WMI service, Plug and Play inventory, PnPUtil/Driver Store, native `GetSystemPowerStatus` API, active power scheme, video-controller information, and optional Intel helper service configuration. The OEM workflow additionally checks the active Balanced scheme and verifies each packaged INF in Driver Store. The graphics workflow verifies the Intel graphics INF after staging it.
+The CI workflows also run `tests/Test-Windows-Components.ps1` on Windows Server 2022 runners. It checks the live Windows CIM/WMI provider, WMI service, Plug and Play inventory, PnPUtil/Driver Store, native `GetSystemPowerStatus` API, active power scheme, video-controller information, and optional Intel helper service configuration. The OEM workflow additionally verifies that the exact power scheme active before installation remains active afterward, and checks each packaged INF in Driver Store. The graphics workflow verifies the Intel graphics INF after staging it.
 
 The test reports missing physical-hardware interfaces as explicit skips. GitHub-hosted virtual machines do not contain the NB64 battery, Cherry Trail GPU, internal display panel, ACPI/PMIC, GPIO or I2C devices. Therefore zero matching devices, battery telemetry, and brightness WMI instances on CI are not interpreted as successful hardware tests. Those paths still require confirmation on the actual NB64. The display utility's self-test also exercises its Refresh button route, adapter label, tray registration when Explorer exposes it, and display-mode combo item-data mapping; mode changes and brightness writes are never performed by CI.
