@@ -67,6 +67,40 @@ foreach ($target in $targets) {
         if ($idMatch) { $selected = $candidate; break }
     }
 
+
+    if ($null -eq $selected -and $target.Name -eq 'IntelGraphics' -and $Platform -eq 'Win32') {
+        # The Irbis NB64 OEM archive has no x86 display package. Use Intel's
+        # official, signed Cherry Trail-compatible Win32 ZIP, pinned by SHA256.
+        $intelZipUrl = 'https://downloadmirror.intel.com/30196/a08/win32_15.40.5171.zip'
+        $intelZipSha256 = 'CD706A454B39E14406D87903EBC6E646132137381042C15EEBB5F30E72ED9E19'
+        $intelGraphicsRoot = Join-Path $WorkRoot 'IntelGraphics-15.40.5171-x86'
+        $intelGraphicsZip = Join-Path $WorkRoot 'win32_15.40.5171.zip'
+        if (Test-Path -LiteralPath $intelGraphicsRoot) {
+            Remove-Item -LiteralPath $intelGraphicsRoot -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $intelGraphicsRoot | Out-Null
+        Write-Host 'Downloading official Intel 15.40.5171 x86 graphics driver for Cherry Trail...'
+        & curl.exe --fail --location --show-error --retry 2 --connect-timeout 30 --max-time 900 --output $intelGraphicsZip $intelZipUrl
+        if ($LASTEXITCODE -ne 0) { throw "Intel x86 graphics archive download failed: curl exit $LASTEXITCODE" }
+        $intelActualSha256 = (Get-FileHash -LiteralPath $intelGraphicsZip -Algorithm SHA256).Hash
+        if ($intelActualSha256 -ne $intelZipSha256) {
+            throw "Intel x86 graphics archive SHA256 mismatch. Expected=$intelZipSha256 Actual=$intelActualSha256"
+        }
+        Expand-Archive -LiteralPath $intelGraphicsZip -DestinationPath $intelGraphicsRoot -Force
+        $intelCandidates = @(Get-ChildItem -LiteralPath $intelGraphicsRoot -Filter 'igdlh.inf' -Recurse -File)
+        foreach ($candidate in $intelCandidates) {
+            $raw = Get-Content -LiteralPath $candidate.FullName -Raw
+            if ($raw.IndexOf('PCI\VEN_8086&DEV_22B0',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+                $raw -match '(?i)\bNTx86(?:\.\d+)*\b') {
+                $selected = $candidate
+                break
+            }
+        }
+        if ($null -ne $selected) {
+            Write-Host ("Using Intel-signed x86 graphics package; ZIP SHA256 verified: " + $intelActualSha256)
+        }
+    }
+
     if ($null -eq $selected) {
         $message = "No $Architecture package with expected hardware IDs: $($target.Inf)"
         if ($target.Required) { throw $message }
