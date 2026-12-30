@@ -65,6 +65,20 @@ jobs:
           & $script -PackageRoot "$env:GITHUB_WORKSPACE\driver\IntelCherryTrailGraphics" -ValidateOnly -NoUi
           if ($LASTEXITCODE -ne 0) { throw "Graphics package validation failed: $LASTEXITCODE" }
 
+      - name: Stage trimmed x64 package in Windows Driver Store (x64 CI)
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: |
+          $inf = Join-Path "$env:GITHUB_WORKSPACE\driver\IntelCherryTrailGraphics" "IntelGraphics\igdlh64.inf"
+          if (!(Test-Path $inf)) { throw "Trimmed Intel INF is missing: $inf" }
+          & "$env:windir\System32\pnputil.exe" /add-driver $inf
+          if ($LASTEXITCODE -ne 0) { throw "Windows rejected the trimmed Intel graphics package: $LASTEXITCODE" }
+          $driverStore = (& "$env:windir\System32\pnputil.exe" /enum-drivers) -join [Environment]::NewLine
+          if ($LASTEXITCODE -ne 0 -or $driverStore -notmatch "igdlh64.inf") {
+            throw "Trimmed Intel graphics package was not verified in Driver Store."
+          }
+          Write-Host "PASS: Windows accepted the trimmed Intel INF/CAT and all files it references."
+
       - name: Install Inno Setup
         shell: pwsh
         run: |

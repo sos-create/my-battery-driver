@@ -113,8 +113,34 @@ foreach ($sysName in $sysNames) {
 
 $PackageFolder = Join-Path $Destination 'IntelGraphics'
 New-Item -ItemType Directory -Force -Path $PackageFolder | Out-Null
-Get-ChildItem -LiteralPath $sourceDir -Force |
-    Copy-Item -Destination $PackageFolder -Recurse -Force
+# Keep the signed driver manifest plus only payload files actually named by
+# the INF. The full vendor folder also contains setup/UI language resources.
+$allSourceFiles = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File)
+$packageFiles = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+$packageFiles.Add($selected)
+$packageFiles.Add($verifiedCatalog)
+foreach ($file in $allSourceFiles) {
+    if ($file.FullName -eq $selected.FullName -or $file.FullName -eq $verifiedCatalog.FullName) {
+        continue
+    }
+    if ($infText.IndexOf($file.Name,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        $packageFiles.Add($file)
+    }
+}
+$uniqueFiles = @($packageFiles | Sort-Object FullName -Unique)
+foreach ($file in $uniqueFiles) {
+    $relativePath = $file.FullName.Substring($sourceDir.Length).TrimStart('\')
+    $destinationPath = Join-Path $PackageFolder $relativePath
+    $destinationParent = Split-Path -Parent $destinationPath
+    New-Item -ItemType Directory -Force -Path $destinationParent | Out-Null
+    Copy-Item -LiteralPath $file.FullName -Destination $destinationPath -Force
+}
+
+foreach ($sysName in $packageSys) {
+    if (@(Get-ChildItem -LiteralPath $PackageFolder -Filter ([string]$sysName) -Recurse -File).Count -eq 0) {
+        throw "Slim package is missing required SYS file after filtering: $sysName"
+    }
+}
 
 $copiedInf = Join-Path $PackageFolder $InfName
 $copiedCat = Join-Path $PackageFolder $verifiedCatalog.Name
