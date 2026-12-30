@@ -56,11 +56,13 @@ try {
     if ($manifest.SourceArchiveSha256 -ne 'E3A71F1E0FD3F95A24FD7B2DB26E5FB63A73F36C43CC5BFE4340CDA209263D58') {
         throw 'Driver source archive hash in the manifest is not the approved Irbis OEM hash.'
     }
-    if ([Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'x64') {
-        throw 'This installer contains x86 drivers and cannot install them on 64-bit Windows.'
-    }
-    if (-not [Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'Win32') {
-        throw 'This installer contains x64 drivers and cannot install them on 32-bit Windows.'
+    if (-not $ValidateOnly) {
+        if ([Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'x64') {
+            throw 'This installer contains x86 drivers and cannot install them on 64-bit Windows.'
+        }
+        if (-not [Environment]::Is64BitOperatingSystem -and $manifest.Platform -ne 'Win32') {
+            throw 'This installer contains x64 drivers and cannot install them on 32-bit Windows.'
+        }
     }
 
     $packages = @($manifest.Packages)
