@@ -76,6 +76,43 @@ jobs:
             throw "Verified Intel driver package was not staged."
           }
 
+      - name: Smoke-test bounded battery installer on hosted VM
+        if: matrix.platform == 'x64'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:GITHUB_WORKSPACE "driver\Install-UBM-ACPI-Battery.ps1"
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = (Join-Path $PSHOME 'pwsh.exe')
+          $psi.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '"'
+          $psi.UseShellExecute = $false
+          $psi.CreateNoWindow = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $proc = New-Object System.Diagnostics.Process
+          $proc.StartInfo = $psi
+          if (-not $proc.Start()) { throw "Could not start the battery installer smoke test." }
+          $outTask = $proc.StandardOutput.ReadToEndAsync()
+          $errTask = $proc.StandardError.ReadToEndAsync()
+          if (-not $proc.WaitForExit(55000)) {
+            try { $proc.Kill() } catch {}
+            throw "Battery installer did not finish within 55 seconds on the hosted VM."
+          }
+          $stdout = $outTask.GetAwaiter().GetResult()
+          $stderr = $errTask.GetAwaiter().GetResult()
+          if ($proc.ExitCode -ne 0) {
+            throw ("Battery installer smoke test failed: " + $stdout + " " + $stderr)
+          }
+          $log = Join-Path $env:ProgramData "UniversalBatteryManager\Logs\ACPI-Battery-Recovery.log"
+          if (!(Test-Path $log)) { throw "Installer log was not created: $log" }
+          $logText = Get-Content -LiteralPath $log -Raw
+          if ($logText -notmatch 'Finished\. Full log:') { throw "Installer did not reach its completion marker. Log: $logText" }
+          $reportDir = Join-Path $env:GITHUB_WORKSPACE "vm-test"
+          New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+          Copy-Item -LiteralPath $log -Destination (Join-Path $reportDir "UBM-Installer-SmokeTest.txt") -Force
+          Write-Host $logText
+
       - name: Test driver installation on GitHub Windows VM
         if: matrix.platform == 'x64'
         shell: pwsh
@@ -164,7 +201,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UBM-Windows-VM-Driver-Test
-          path: vm-test/Windows-VM-Driver-Test.txt
+          path: vm-test/*.txt
           if-no-files-found: warn
 
       - name: Build CLI and GUI
