@@ -71,6 +71,14 @@ jobs:
           $script = "$env:GITHUB_WORKSPACE\driver\Install-IrbisNB64-Drivers.ps1"
           $manifest = Get-Content (Join-Path $sourceRoot "driver-manifest.json") -Raw | ConvertFrom-Json
 
+          # Record the exact active power scheme before installation. The installer
+          # must leave it untouched, regardless of which plan the user selected.
+          $powercfg = Join-Path $env:windir "System32\powercfg.exe"
+          $powerPlanBefore = (& $powercfg /getactivescheme 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the initial Windows power scheme." }
+          $powerPlanGuid = [regex]::Match($powerPlanBefore,'(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}').Value
+          if ([string]::IsNullOrWhiteSpace($powerPlanGuid)) { throw "Could not parse the initial Windows power scheme GUID." }
+
           if (Test-Path $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $testRoot | Out-Null
           Copy-Item -Path (Join-Path $sourceRoot "*") -Destination $testRoot -Recurse -Force
@@ -99,7 +107,7 @@ jobs:
 
           $expectedInfs = @($manifest.Packages | ForEach-Object { [string]$_.OriginalInf })
           $expectedHardwareIds = @($manifest.Packages | ForEach-Object { @($_.HardwareIds) } | Sort-Object -Unique)
-          & "$env:GITHUB_WORKSPACE\tests\Test-Windows-Components.ps1" -ExpectedDriverInf $expectedInfs -ExpectedHardwareId $expectedHardwareIds -RequireBalancedPlan
+          & "$env:GITHUB_WORKSPACE\tests\Test-Windows-Components.ps1" -ExpectedDriverInf $expectedInfs -ExpectedHardwareId $expectedHardwareIds -ExpectedPowerSchemeGuid $powerPlanGuid
           if ($LASTEXITCODE -ne 0) { throw "Windows component integration checks failed." }
 
           Write-Host "PASS: full installer executed, all OEM INF packages are in Driver Store, and duplicate payload was removed."
