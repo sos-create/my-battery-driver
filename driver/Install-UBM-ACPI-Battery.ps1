@@ -35,7 +35,7 @@ try {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem
     Write-Log ("Operating system: {0} (build {1})" -f $os.Caption, $os.BuildNumber)
 
-    $batteryInf = Join-Path $env:windir 'INF\battery.inf'
+    $batteryInf = Join-Path $env:windir 'INF\cmbatt.inf'
     $cmBattSys = Join-Path $env:windir 'System32\drivers\CmBatt.sys'
     if (-not (Test-Path -LiteralPath $batteryInf)) {
         Stop-Recovery "Windows inbox battery INF is missing: $batteryInf. This is an OS component; no third-party replacement was installed." 11
@@ -52,12 +52,12 @@ try {
         Write-Log ("Microsoft ACPI battery driver service: State={0}; StartMode={1}; Path={2}" -f $driverService.State, $driverService.StartMode, $driverService.PathName)
     }
 
-    Write-Log 'Re-staging the Windows inbox battery.inf package...'
+    Write-Log 'Re-staging the Windows inbox cmbatt.inf package...'
     & "$env:windir\System32\pnputil.exe" /add-driver $batteryInf /install 2>&1 |
         ForEach-Object { Write-Log ([string]$_) }
     $stageExit = $LASTEXITCODE
     if ($stageExit -ne 0) {
-        Write-Log "PnPUtil returned exit code $stageExit while staging battery.inf; continuing with device rescan."
+        Write-Log "PnPUtil returned exit code $stageExit while staging cmbatt.inf; continuing with device rescan."
     }
 
     Write-Log 'Requesting Plug and Play device rescan...'
@@ -70,11 +70,11 @@ try {
     }
 
     $batteries = @(Get-PnpDevice -PresentOnly -ErrorAction Stop |
-        Where-Object { $_.InstanceId -match '^ACPI\\PNP0C0A(\\|$)' })
+        Where-Object { $_.InstanceId -match '^ACPI\\(?:PNP0C0A|VEN_PNP&DEV_0C0A)(\\|$)' })
 
     if ($batteries.Count -eq 0) {
         $allAcpiBatteryNodes = @(Get-PnpDevice -ErrorAction SilentlyContinue |
-            Where-Object { $_.InstanceId -match '^ACPI\\PNP0C0A(\\|$)' })
+            Where-Object { $_.InstanceId -match '^ACPI\\(?:PNP0C0A|VEN_PNP&DEV_0C0A)(\\|$)' })
         if ($allAcpiBatteryNodes.Count -gt 0) {
             Write-Log 'An ACPI battery node exists but is not currently present/enabled:'
             foreach ($node in $allAcpiBatteryNodes) {
@@ -116,7 +116,7 @@ try {
         & "$env:windir\System32\pnputil.exe" /scan-devices 2>&1 |
             ForEach-Object { Write-Log ([string]$_) }
         $batteries = @(Get-PnpDevice -PresentOnly -ErrorAction Stop |
-            Where-Object { $_.InstanceId -match '^ACPI\\PNP0C0A(\\|$)' })
+            Where-Object { $_.InstanceId -match '^ACPI\\(?:PNP0C0A|VEN_PNP&DEV_0C0A)(\\|$)' })
     }
 
     $win32Batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)

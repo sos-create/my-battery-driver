@@ -6,9 +6,9 @@ Windows 10 battery diagnostics, Windows power-plan control, and ACPI battery rec
 
 UniversalBatteryManager-Setup-x64.exe (or the Win32 build) installs the CLI and GUI, then runs the ACPI battery recovery script as administrator.
 
-The recovery step uses the Microsoft inbox Windows battery package (%windir%\INF\battery.inf and the Windows ACPI battery driver, including CmBatt.sys). It asks PnPUtil to stage the inbox package and re-enumerate Plug and Play devices. If an ACPI Control Method Battery device is present but has a PnP error, it attempts to restart that PnP node and checks again.
+The recovery step uses the Microsoft inbox Windows battery package (%windir%\INF\cmbatt.inf and the Windows ACPI battery driver, including CmBatt.sys). It asks PnPUtil to stage the inbox package and re-enumerate Plug and Play devices. If an ACPI Control Method Battery device is present but has a PnP error, it attempts to restart that PnP node and checks again.
 
-This is not a custom third-party kernel driver. It deliberately does not install an unsigned or fabricated .sys file. For a standard ACPI battery, Windows expects firmware to expose a device with hardware ID ACPI\PNP0C0A and valid ACPI battery methods. A software installer cannot manufacture missing firmware methods or safely guess a proprietary SMBus/EC protocol.
+This is not a custom third-party kernel driver. It deliberately does not install an unsigned or fabricated .sys file. For a standard ACPI battery, Windows expects firmware to expose a device with ACPI battery IDs ACPI\PNP0C0A or ACPI\VEN_PNP&DEV_0C0A and valid ACPI battery methods. A software installer cannot manufacture missing firmware methods or safely guess a proprietary SMBus/EC protocol.
 
 The installer writes a recovery log to:
 %ProgramData%\UniversalBatteryManager\Logs\ACPI-Battery-Recovery.log
