@@ -4,11 +4,9 @@ on:
   push:
     branches:
       - main
-
   pull_request:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -16,9 +14,8 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ matrix.platform }}
+    name: Build and package \${{ matrix.platform }}
     runs-on: windows-2022
-
     strategy:
       fail-fast: false
       matrix:
@@ -27,112 +24,97 @@ jobs:
           - x64
 
     steps:
-      - name: Download source
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Check project files
+      - name: Validate source files and recovery script
         shell: pwsh
         run: |
           $required = @(
             "BatteryDriver.c",
             "BatteryDriver.h",
-            "my-battery-driver.sln",
-            "my-battery-driver.vcxproj",
             "BatteryGui.c",
             "BatteryAdapters.c",
             "BatteryAdapters.h",
             "BatteryAdapterSdk.h",
-            "AdapterTemplate.c",
-            "UniversalBatteryManagerAdapterTemplate.vcxproj",
-            "README.md",
-            "UniversalBatteryManagerGUI.vcxproj"
+            "my-battery-driver.sln",
+            "my-battery-driver.vcxproj",
+            "UniversalBatteryManagerGUI.vcxproj",
+            "UBM-Setup.iss.in",
+            "driver\Install-UBM-ACPI-Battery.ps1",
+            "README.md"
           )
-
           foreach ($file in $required) {
-            if (!(Test-Path $file)) {
-              throw "Missing file: $file"
-            }
-
+            if (!(Test-Path $file)) { throw "Missing file: $file" }
             Write-Host "Found: $file"
           }
 
-      - name: Build solution
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD "driver\Install-UBM-ACPI-Battery.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "Recovery PowerShell script has syntax errors."
+          }
+          Write-Host "Recovery script syntax is valid."
+
+      - name: Build CLI and GUI
         shell: pwsh
         run: |
-          $solution = Join-Path `
-            $env:GITHUB_WORKSPACE `
-            "my-battery-driver.sln"
+          msbuild "$env:GITHUB_WORKSPACE\my-battery-driver.sln" /m /v:minimal /p:Configuration=Release /p:Platform=\${{ matrix.platform }}
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed: $LASTEXITCODE" }
 
-          msbuild $solution `
-            /m `
-            /v:minimal `
-            /p:Configuration=Release `
-            /p:Platform=${{ matrix.platform }}
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "MSBuild failed: $LASTEXITCODE"
-          }
-
-      - name: Verify executable
+      - name: Verify executable outputs
         shell: pwsh
         run: |
-          $exe = Join-Path `
-            $env:GITHUB_WORKSPACE `
-            "artifacts\${{ matrix.platform }}\Release\UniversalBatteryManager.exe"
-
-          if (!(Test-Path $exe)) {
-            throw "Executable not found: $exe"
+          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
+          foreach ($file in @("UniversalBatteryManager.exe", "UniversalBatteryManagerGUI.exe")) {
+            $path = Join-Path $base $file
+            if (!(Test-Path $path)) { throw "Missing build output: $path" }
+            Write-Host "Verified: $path"
           }
 
-          $gui = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release\UniversalBatteryManagerGUI.exe"
-          $adapter = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release\Adapters\UniversalBatteryManagerAdapterTemplate.dll"
-          if (!(Test-Path $gui)) {
-            throw "GUI executable not found: $gui"
-          }
-
-          Write-Host "CLI build successful: $exe"
-          if (!(Test-Path $adapter)) { throw "Adapter template DLL not found: $adapter" }
-          Write-Host "GUI build successful: $gui"
-          Write-Host "Adapter template build successful: $adapter"
-
-      - name: Smoke test executables
+      - name: Smoke test applications
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release\UniversalBatteryManager.exe"
-          $gui = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release\UniversalBatteryManagerGUI.exe"
-
-          & $exe --help
+          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
+          & (Join-Path $base "UniversalBatteryManager.exe") --help
           if ($LASTEXITCODE -ne 0) { throw "CLI help smoke test failed" }
-
-          & $exe --list-plans
-          if ($LASTEXITCODE -ne 0) { throw "Power plan query smoke test failed" }
-
-          & $gui --smoke-test
+          & (Join-Path $base "UniversalBatteryManager.exe") --list-plans
+          if ($LASTEXITCODE -ne 0) { throw "Power plan smoke test failed" }
+          & (Join-Path $base "UniversalBatteryManagerGUI.exe") --smoke-test
           if ($LASTEXITCODE -ne 0) { throw "GUI startup smoke test failed" }
 
-      - name: Package release files
+      - name: Install Inno Setup
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release\UniversalBatteryManager.exe"
-          $gui = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release\UniversalBatteryManagerGUI.exe"
-          $adapter = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release\Adapters\UniversalBatteryManagerAdapterTemplate.dll"
-          $dist = Join-Path $env:GITHUB_WORKSPACE "dist"
-          $adapterDir = Join-Path $dist "Adapters"
-          New-Item -ItemType Directory -Force -Path $adapterDir | Out-Null
-          Copy-Item $exe (Join-Path $dist "UniversalBatteryManager.exe")
-          Copy-Item $gui (Join-Path $dist "UniversalBatteryManagerGUI.exe")
-          Copy-Item $adapter (Join-Path $adapterDir "UniversalBatteryManagerAdapterTemplate.dll")
-          $packaged = @(Get-ChildItem $dist -File -Recurse)
-          if ($packaged.Count -ne 3) { throw "Expected exactly 3 release files, found $($packaged.Count)" }
-          Write-Host "Packaged clean release: $($packaged.Count) files"
+          $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+          }
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found: $iscc" }
 
-      - name: Upload compiled files
+      - name: Build single-file Setup.exe
+        shell: pwsh
+        run: |
+          $iss = Get-Content "UBM-Setup.iss.in" -Raw
+          $iss = $iss.Replace("@PLATFORM@", "\${{ matrix.platform }}")
+          Set-Content -Path "UBM-Setup.iss" -Value $iss -Encoding UTF8
+
+          $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/O$env:GITHUB_WORKSPACE\dist" "$env:GITHUB_WORKSPACE\UBM-Setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
+
+          $setup = Join-Path $env:GITHUB_WORKSPACE "dist\UniversalBatteryManager-Setup-\${{ matrix.platform }}.exe"
+          if (!(Test-Path $setup)) { throw "Setup.exe was not created: $setup" }
+          Write-Host "Created installer: $setup"
+
+      - name: Upload single-file installer
         uses: actions/upload-artifact@v4
-
         with:
-          name: UniversalBatteryManager-${{ matrix.platform }}
-          path: dist/
+          name: UniversalBatteryManager-Setup-\${{ matrix.platform }}
+          path: dist/UniversalBatteryManager-Setup-\${{ matrix.platform }}.exe
           if-no-files-found: error

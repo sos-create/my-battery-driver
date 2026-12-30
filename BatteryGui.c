@@ -519,7 +519,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR commandLine, i
         SYSTEM_POWER_STATUS power;
         HDEVINFO batterySet;
         if (!GetSystemPowerStatus(&power)) return 2;
-        if (UBM_LoadExternalAdapters() == 0) return 4;
+        UBM_LoadExternalAdapters();
         batterySet = SetupDiGetClassDevsW(
             &GUID_DEVCLASS_BATTERY, NULL, NULL, DIGCF_PRESENT
         );
