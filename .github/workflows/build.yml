@@ -70,7 +70,7 @@ jobs:
       - name: Verify executable outputs
         shell: pwsh
         run: |
-          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts${{ matrix.platform }}\Release"
+          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
           foreach ($file in @("UniversalBatteryManager.exe", "UniversalBatteryManagerGUI.exe")) {
             $path = Join-Path $base $file
             if (!(Test-Path $path)) { throw "Missing build output: $path" }
@@ -80,7 +80,7 @@ jobs:
       - name: Smoke test applications
         shell: pwsh
         run: |
-          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts${{ matrix.platform }}\Release"
+          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
           & (Join-Path $base "UniversalBatteryManager.exe") --help
           if ($LASTEXITCODE -ne 0) { throw "CLI help smoke test failed" }
           & (Join-Path $base "UniversalBatteryManager.exe") --list-plans
