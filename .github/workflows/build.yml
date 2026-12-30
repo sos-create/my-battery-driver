@@ -97,6 +97,11 @@ jobs:
             }
           }
 
+          $expectedInfs = @($manifest.Packages | ForEach-Object { [string]$_.OriginalInf })
+          $expectedHardwareIds = @($manifest.Packages | ForEach-Object { @($_.HardwareIds) } | Sort-Object -Unique)
+          & "$env:GITHUB_WORKSPACE\tests\Test-Windows-Components.ps1" -ExpectedDriverInf $expectedInfs -ExpectedHardwareId $expectedHardwareIds -RequireBalancedPlan
+          if ($LASTEXITCODE -ne 0) { throw "Windows component integration checks failed." }
+
           Write-Host "PASS: full installer executed, all OEM INF packages are in Driver Store, and duplicate payload was removed."
 
       - name: Install Inno Setup
