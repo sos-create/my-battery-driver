@@ -103,9 +103,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Display control build failed for $platform." }
           $app = "$env:GITHUB_WORKSPACE\dist\IrbisDisplayControl.exe"
           if (!(Test-Path $app)) { throw "Native display control EXE was not created." }
-          & $app --self-test
-          if ($LASTEXITCODE -ne 0) { throw "Native display control self-test failed." }
-          Write-Host "PASS: native Win32 display control built for $platform."
+          $appInfo = Get-Item $app
+          if ($appInfo.Length -le 0 -or $appInfo.Length -gt 5MB) {
+            throw "Display control binary is unexpectedly empty or larger than 5 MiB: $($appInfo.Length) bytes."
+          }
+          1..3 | ForEach-Object {
+            & $app --self-test
+            if ($LASTEXITCODE -ne 0) { throw "Native display control self-test attempt $_ failed with exit code $LASTEXITCODE." }
+          }
+          Write-Host "PASS: native Win32 display control built, UI-tested three times, and is smaller than 5 MiB."
 
       - name: Install Inno Setup
         shell: pwsh
@@ -119,12 +125,23 @@ jobs:
         shell: pwsh
         run: |
           $iss = Get-Content "Graphics-Setup.iss.in" -Raw
+          if ($iss -notmatch 'Source: "dist\\IrbisDisplayControl\.exe"') {
+            throw "The display-control app is not included in the installer file list."
+          }
+          if ($iss -notmatch 'IrbisDisplayControl\.exe"; WorkingDir:') {
+            throw "The display-control Start Menu shortcut is missing."
+          }
           $iss = $iss.Replace("@PLATFORM@", "${{ matrix.platform }}")
           Set-Content -Path "Graphics-Setup.iss" -Value $iss -Encoding UTF8
           $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
           $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
-          & $iscc "/O$env:GITHUB_WORKSPACE\dist" "$env:GITHUB_WORKSPACE\Graphics-Setup.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
+          $compileLog = & $iscc "/O$env:GITHUB_WORKSPACE\dist" "$env:GITHUB_WORKSPACE\Graphics-Setup.iss" 2>&1
+          $compileExit = $LASTEXITCODE
+          $compileLog | ForEach-Object { Write-Host $_ }
+          if ($compileExit -ne 0) { throw "Inno Setup compilation failed: $compileExit" }
+          if (($compileLog -join "`n") -notmatch 'IrbisDisplayControl\.exe') {
+            throw "Inno Setup did not report packaging the native display-control EXE."
+          }
           $setup = Join-Path $env:GITHUB_WORKSPACE "dist\IRBIS-NB64-Intel-HD-Graphics-${{ matrix.platform }}.exe"
           if (!(Test-Path $setup)) { throw "Graphics installer was not created." }
           if (!(Test-Path "$env:GITHUB_WORKSPACE\dist\IrbisDisplayControl.exe")) {

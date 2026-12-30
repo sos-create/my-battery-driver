@@ -163,6 +163,7 @@ void CleanupWmi(IWbemServices* services, bool mustUninitialize) {
 
 bool ReadBrightness(int* value, std::wstring* error) {
     if (!value) return false;
+    if (error) error->clear();
     IWbemServices* services = nullptr;
     bool mustUninitialize = false;
     if (!InitializeWmi(&services, &mustUninitialize)) {
@@ -205,7 +206,8 @@ bool ReadBrightness(int* value, std::wstring* error) {
         }
         enumerator->Release();
     }
-    if (!ok && error) *error = L"Windows не предоставляет WMI-интерфейс яркости для этого дисплея.";
+    if (ok && (*value < 0 || *value > 100)) ok = false;
+    if (!ok && error) *error = L"Windows не предоставляет корректный WMI-интерфейс яркости для этого дисплея.";
     CleanupWmi(services, mustUninitialize);
     return ok;
 }
@@ -296,6 +298,42 @@ bool WriteBrightness(BYTE value, std::wstring* error) {
     return ok;
 }
 
+
+bool ProbeBrightnessControl(std::wstring* status) {
+    IWbemServices* services = nullptr;
+    bool mustUninitialize = false;
+    if (!InitializeWmi(&services, &mustUninitialize)) {
+        if (status) *status = L"WMI/ACPI brightness methods are unavailable.";
+        CleanupWmi(services, mustUninitialize);
+        return false;
+    }
+
+    IEnumWbemClassObject* enumerator = nullptr;
+    BSTR language = SysAllocString(L"WQL");
+    BSTR query = SysAllocString(L"SELECT * FROM WmiMonitorBrightnessMethods");
+    HRESULT hr = (language && query) ? services->ExecQuery(language, query,
+        WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, &enumerator) : E_OUTOFMEMORY;
+    if (language) SysFreeString(language);
+    if (query) SysFreeString(query);
+
+    bool available = false;
+    if (SUCCEEDED(hr) && enumerator) {
+        IWbemClassObject* instance = nullptr;
+        ULONG returned = 0;
+        hr = enumerator->Next(5000, 1, &instance, &returned);
+        available = SUCCEEDED(hr) && returned == 1 && instance != nullptr;
+        if (instance) instance->Release();
+        enumerator->Release();
+    }
+    if (status) {
+        *status = available
+            ? L"WmiMonitorBrightnessMethods is available."
+            : L"Windows does not expose a WMI brightness-control method for this panel.";
+    }
+    CleanupWmi(services, mustUninitialize);
+    return available;
+}
+
 bool RefreshDisplayModes() {
     g_modes.clear();
     std::wstring adapterName;
@@ -354,8 +392,10 @@ void PopulateModes() {
     const bool hasCurrent = EnumDisplaySettingsExW(g_displayDevice.c_str(), ENUM_CURRENT_SETTINGS, &current, 0) != FALSE;
     int selected = CB_ERR;
     for (size_t i = 0; i < g_modes.size(); ++i) {
-        const int row = static_cast<int>(SendMessageW(g_modeCombo, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(g_modes[i].label.c_str())));
+        const LRESULT added = SendMessageW(g_modeCombo, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(g_modes[i].label.c_str()));
+        if (added == CB_ERR || added == CB_ERRSPACE) continue;
+        const int row = static_cast<int>(added);
         SendMessageW(g_modeCombo, CB_SETITEMDATA, row, static_cast<LPARAM>(i));
         if (hasCurrent && g_modes[i].devMode.dmPelsWidth == current.dmPelsWidth &&
             g_modes[i].devMode.dmPelsHeight == current.dmPelsHeight &&
@@ -492,13 +532,13 @@ void LayoutControls(HWND window) {
     if (g_brightnessValue) MoveWindow(g_brightnessValue, margin + sliderWidth + 8, 110, 75, 24, TRUE);
     if (g_applyBrightness) MoveWindow(g_applyBrightness, margin, 148, buttonWidth, 30, TRUE);
     if (g_modeLabel) MoveWindow(g_modeLabel, margin, 194, usable, 22, TRUE);
-    if (g_modeCombo) MoveWindow(g_modeCombo, margin, 222, usable, 220, TRUE);
+    if (g_modeCombo) MoveWindow(g_modeCombo, margin, 222, usable, 30, TRUE);
     if (g_applyMode) MoveWindow(g_applyMode, margin, 260, buttonWidth, 30, TRUE);
     if (g_refreshButton) MoveWindow(g_refreshButton, margin + buttonWidth + 10, 260, 120, 30, TRUE);
     if (g_statusLabel) MoveWindow(g_statusLabel, margin, 306, usable, 52, TRUE);
 }
 
-void CreateControls(HWND window) {
+bool CreateControls(HWND window) {
     g_font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     g_adapterLabel = AddControl(0, L"STATIC", L"Видеоконтроллер: поиск...", WS_CHILD | WS_VISIBLE | SS_LEFT,
         20, 18, 540, 46, 0);
@@ -515,7 +555,8 @@ void CreateControls(HWND window) {
     g_modeLabel = AddControl(0, L"STATIC", L"Разрешение и частота обновления", WS_CHILD | WS_VISIBLE | SS_LEFT,
         20, 194, 540, 22, 0);
     g_modeCombo = AddControl(0, WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
-        20, 222, 540, 220, kIdModeCombo);
+        20, 222, 540, 30, kIdModeCombo);
+    SendMessageW(g_modeCombo, CB_SETMINVISIBLE, 8, 0);
     g_applyMode = AddControl(0, L"BUTTON", L"Применить режим", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
         20, 260, 140, 30, kIdApplyMode);
     g_refreshButton = AddControl(0, L"BUTTON", L"Обновить", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
@@ -523,6 +564,9 @@ void CreateControls(HWND window) {
     g_statusLabel = AddControl(0, L"STATIC", L"Программа не работает в фоне без необходимости. Изменения применяются вручную.",
         WS_CHILD | WS_VISIBLE | SS_LEFT, 20, 306, 540, 52, 0);
     LayoutControls(window);
+    return g_adapterLabel && g_brightnessLabel && g_brightnessValue &&
+        g_brightnessSlider && g_modeLabel && g_modeCombo && g_statusLabel &&
+        g_applyBrightness && g_applyMode && g_refreshButton;
 }
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -537,7 +581,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     switch (message) {
     case WM_CREATE:
-        CreateControls(window);
+        if (!CreateControls(window)) return -1;
         AddTrayIcon();
         PopulateModes();
         SetWindowTextW(g_adapterLabel, BuildAdapterDescription().c_str());
@@ -591,24 +635,115 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 }
 
 int RunSelfTest() {
+    int failures = 0;
+    g_instance = GetModuleHandleW(nullptr);
+    g_taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
+
+    INITCOMMONCONTROLSEX controls{};
+    controls.dwSize = sizeof(controls);
+    controls.dwICC = ICC_BAR_CLASSES;
+    if (!InitCommonControlsEx(&controls)) {
+        std::fwprintf(stdout, L"FAIL: common controls initialization.\n");
+        return 10;
+    }
+
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.style = CS_HREDRAW | CS_VREDRAW;
+    windowClass.lpfnWndProc = WindowProc;
+    windowClass.hInstance = g_instance;
+    windowClass.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    windowClass.lpszClassName = kWindowClass;
+    windowClass.hIconSm = LoadIconW(nullptr, IDI_APPLICATION);
+    if (!RegisterClassExW(&windowClass)) {
+        std::fwprintf(stdout, L"FAIL: window class registration (%lu).\n", GetLastError());
+        return 11;
+    }
+
+    HWND testWindow = CreateWindowExW(0, kWindowClass, kWindowTitle,
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+        CW_USEDEFAULT, CW_USEDEFAULT, 610, 415, nullptr, nullptr, g_instance, nullptr);
+    if (!testWindow) {
+        std::fwprintf(stdout, L"FAIL: hidden UI creation (%lu).\n", GetLastError());
+        UnregisterClassW(kWindowClass, g_instance);
+        return 12;
+    }
+
+    const bool controlsOk = IsWindow(g_adapterLabel) && IsWindow(g_brightnessLabel) &&
+        IsWindow(g_brightnessValue) && IsWindow(g_brightnessSlider) &&
+        IsWindow(g_modeLabel) && IsWindow(g_modeCombo) && IsWindow(g_statusLabel) &&
+        IsWindow(g_applyBrightness) && IsWindow(g_applyMode) && IsWindow(g_refreshButton);
+    if (controlsOk) {
+        std::fwprintf(stdout, L"PASS: all display-control UI elements were created.\n");
+    } else {
+        std::fwprintf(stdout, L"FAIL: one or more display-control UI elements were not created.\n");
+        ++failures;
+    }
+
     std::wstring deviceName;
     std::wstring adapterName;
     std::wstring deviceId;
-    const bool hasDisplay = GetActiveDisplayDevice(deviceName, adapterName, deviceId);
-    if (hasDisplay) {
-        std::fwprintf(stdout, L"Display device: %ls (%ls)\n", adapterName.c_str(), deviceName.c_str());
-        size_t count = 0;
-        for (DWORD i = 0; i < 512; ++i) {
-            DEVMODEW mode{};
-            mode.dmSize = sizeof(mode);
-            if (!EnumDisplaySettingsExW(deviceName.c_str(), i, &mode, 0)) break;
-            ++count;
+    if (GetActiveDisplayDevice(deviceName, adapterName, deviceId)) {
+        DEVMODEW current{};
+        current.dmSize = sizeof(current);
+        if (!EnumDisplaySettingsExW(deviceName.c_str(), ENUM_CURRENT_SETTINGS, &current, 0) ||
+            current.dmPelsWidth < 640 || current.dmPelsHeight < 400) {
+            std::fwprintf(stdout, L"FAIL: current display mode could not be read or is invalid.\n");
+            ++failures;
+        } else {
+            std::fwprintf(stdout, L"PASS: current display mode %lu x %lu @ %lu Hz.\n",
+                current.dmPelsWidth, current.dmPelsHeight, current.dmDisplayFrequency);
         }
-        std::fwprintf(stdout, L"Enumerated display modes: %zu\n", count);
+
+        if (g_modes.empty()) {
+            std::fwprintf(stdout, L"FAIL: no supported display modes were enumerated.\n");
+            ++failures;
+        } else {
+            std::fwprintf(stdout, L"PASS: enumerated %zu display modes.\n", g_modes.size());
+        }
+
+        current.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_BITSPERPEL;
+        const LONG modeTest = ChangeDisplaySettingsExW(deviceName.c_str(), &current, nullptr, CDS_TEST, nullptr);
+        if (modeTest == DISP_CHANGE_SUCCESSFUL) {
+            std::fwprintf(stdout, L"PASS: Windows accepted a non-changing test of the current mode.\n");
+        } else {
+            std::fwprintf(stdout, L"FAIL: CDS_TEST rejected the current display mode (%ld).\n", modeTest);
+            ++failures;
+        }
     } else {
-        std::fwprintf(stdout, L"No active display device was exposed by this Windows session.\n");
+        std::fwprintf(stdout, L"SKIP: no active display is attached to this CI session.\n");
     }
-    std::fwprintf(stdout, L"Native Win32 display control self-test completed.\n");
+
+    int brightness = -1;
+    std::wstring brightnessError;
+    if (ReadBrightness(&brightness, &brightnessError)) {
+        if (brightness >= 0 && brightness <= 100) {
+            std::fwprintf(stdout, L"PASS: WMI reported brightness %d%% (read-only test).\n", brightness);
+        } else {
+            std::fwprintf(stdout, L"FAIL: WMI returned brightness outside 0-100.\n");
+            ++failures;
+        }
+    } else {
+        std::fwprintf(stdout, L"SKIP: WMI brightness read unavailable on this host; fallback handled safely.\n");
+    }
+
+    std::wstring brightnessMethodStatus;
+    const bool brightnessMethodAvailable = ProbeBrightnessControl(&brightnessMethodStatus);
+    std::fwprintf(stdout, brightnessMethodAvailable
+        ? L"PASS: WMI brightness-control method is exposed.\n"
+        : L"SKIP: WMI brightness-control method is not exposed by this host.\n");
+
+    DestroyWindow(testWindow);
+    UnregisterClassW(kWindowClass, g_instance);
+    g_window = nullptr;
+
+    if (failures != 0) {
+        std::fwprintf(stdout, L"SELF-TEST FAILED: %d check(s) failed.\n", failures);
+        return 20 + failures;
+    }
+    std::fwprintf(stdout, L"SELF-TEST PASSED: UI, display-mode safety and WMI fallback checks completed.\n");
     return 0;
 }
 }

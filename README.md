@@ -48,6 +48,12 @@ The application provides:
 
 The application is installed in Program Files and receives a Start Menu shortcut. It does not create an automatic-start entry, background service, scheduled task or polling timer. It uses no periodic CPU time while idle. It replaces common display-control conveniences, not Intel's GPU driver or advanced color/video tuning panels. The signed Intel Direct3D/OpenGL/video components remain responsible for actual hardware acceleration.
 
+## Additional display-control checks
+
+The graphics workflow runs the native display utility in a hidden UI smoke test. It verifies creation of every required control, enumerates supported display modes, reads the current mode, and submits the current mode to Windows with `CDS_TEST` (which does not change the resolution). It also probes WMI brightness read/control interfaces without changing brightness. Missing panel WMI/ACPI support is recorded as a hardware-dependent skip rather than a false pass or an installer failure. The app is launched repeatedly in CI to catch startup/shutdown and resource-lifecycle regressions.
+
+These hosted tests validate the Windows API paths available on the CI runner. They do not prove physical panel brightness control on the Irbis NB64 itself.
+
 ## Important limitation
 
 Installing a signed driver cannot create missing firmware ACPI methods. If laptop firmware does not expose a compatible battery/control device, Windows may still show no battery percentage after driver installation. A restart may be needed after GPIO, I2C, or PMIC drivers are installed. The log records which hardware IDs Windows exposes and whether Win32_Battery telemetry appears.
