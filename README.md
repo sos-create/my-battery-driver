@@ -30,6 +30,12 @@ Windows binds a package only when the hardware IDs match. The installer does not
 
 After installation, the installer selects the standard Balanced power plan. This is required for the Windows 10 battery-flyout performance slider to appear; the user can then click the battery icon on the taskbar and move the built-in slider. Windows 10 requires version 1709 or later and supported Intel/AMD hardware for this slider.
 
+## Separate graphics-only installer
+
+A separate workflow builds `IRBIS-NB64-Intel-HD-Graphics-x64.exe` and `IRBIS-NB64-Intel-HD-Graphics-Win32.exe`. Use the graphics-only package when the battery/platform drivers are already working and only the Intel HD Graphics 400 driver needs to be installed or repaired. It does not remove or reinstall the battery, PMIC, GPIO, I2C or DPTF drivers.
+
+The graphics payload is based on Intel's signed Cherry Trail 15.40.5171 package. The installer keeps the Direct3D, OpenGL, video and OpenCL runtime libraries and checks that Windows stages the signed INF. It writes screen/brightness diagnostics to `%ProgramData%\IrbisNB64Graphics\Logs\Intel-Graphics-Installation.log`.
+
 ## Important limitation
 
 Installing a signed driver cannot create missing firmware ACPI methods. If laptop firmware does not expose a compatible battery/control device, Windows may still show no battery percentage after driver installation. A restart may be needed after GPIO, I2C, or PMIC drivers are installed. The log records which hardware IDs Windows exposes and whether Win32_Battery telemetry appears.

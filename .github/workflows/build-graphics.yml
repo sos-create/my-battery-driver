@@ -45,8 +45,17 @@ jobs:
             throw "Intel graphics manifest was not created."
           }
           $manifest = Get-Content "$env:GITHUB_WORKSPACE\driver\IntelCherryTrailGraphics\graphics-manifest.json" -Raw | ConvertFrom-Json
-          if ($manifest.Version -ne "20.19.15.5171" -or $manifest.HardwareIds -notcontains "PCI\VEN_8086&DEV_22B0") {
+          if ($manifest.SchemaVersion -ne 2 -or $manifest.Version -ne "20.19.15.5171" -or $manifest.HardwareIds -notcontains "PCI\VEN_8086&DEV_22B0") {
             throw "Wrong Intel GPU package selected."
+          }
+          if (@($manifest.RuntimeFiles).Count -lt 6) {
+            throw "The graphics runtime manifest is incomplete."
+          }
+          foreach ($runtime in $manifest.RuntimeFiles) {
+            $file = Get-ChildItem "$env:GITHUB_WORKSPACE\driver\IntelCherryTrailGraphics\IntelGraphics" -Filter ([string]$runtime) -Recurse -File | Select-Object -First 1
+            if ($null -eq $file -or $file.Length -le 0) {
+              throw "Required graphics runtime is missing: $runtime"
+            }
           }
           Get-ChildItem "$env:GITHUB_WORKSPACE\driver\IntelCherryTrailGraphics" -Recurse -File |
             Select-Object FullName,Length
