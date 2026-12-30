@@ -516,6 +516,10 @@ void CreateControls(HWND window) {
 }
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_NCCREATE) {
+        g_window = window;
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
     if (g_taskbarCreatedMessage != 0 && message == g_taskbarCreatedMessage) {
         g_trayAdded = false;
         AddTrayIcon();

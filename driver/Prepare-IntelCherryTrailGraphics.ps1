@@ -147,13 +147,30 @@ $copiedCat = Join-Path $PackageFolder $verifiedCatalog.Name
 if (!(Test-Path -LiteralPath $copiedInf) -or !(Test-Path -LiteralPath $copiedCat)) {
     throw 'Selected INF/CAT was not copied into the standalone driver payload.'
 }
+
+# The x5-Z8350 needs the signed Intel display miniport plus the matching
+# user-mode runtimes. On x64 Windows keep both 64-bit and 32-bit DLLs so
+# native and 32-bit applications retain Direct3D/OpenGL/video/OpenCL support.
+$requiredRuntimeFiles = [System.Collections.Generic.List[string]]::new()
+$runtimeBitness = if ($Platform -eq 'x64') { @('64','32') } else { @('32') }
+foreach ($bits in $runtimeBitness) {
+    foreach ($stem in @('igd10iumd','igd11dxva','igd12umd','ig9icd','igfxcmrt','igdrcl')) {
+        $runtimeName = $stem + $bits + '.dll'
+        $runtimeMatches = @(Get-ChildItem -LiteralPath $PackageFolder -Filter $runtimeName -Recurse -File)
+        if ($runtimeMatches.Count -eq 0 -or $runtimeMatches[0].Length -le 0) {
+            throw "Required Intel graphics runtime is missing from the slim package: $runtimeName"
+        }
+        $requiredRuntimeFiles.Add($runtimeName)
+    }
+}
+
 $driverVer = [regex]::Match($infText,'(?im)^\s*DriverVer\s*=\s*([^\r\n]+)').Groups[1].Value.Trim()
 if ($driverVer -notmatch '20\.19\.15\.5171') {
     throw "Unexpected Intel driver version in INF: $driverVer"
 }
 
 $manifest = [ordered]@{
-    SchemaVersion = 1
+    SchemaVersion = 2
     Product = 'Intel HD Graphics 400 - Cherry Trail'
     Platform = $Platform
     ArchitectureSection = $Architecture
@@ -164,6 +181,7 @@ $manifest = [ordered]@{
     Catalog = ('IntelGraphics\' + $verifiedCatalog.Name)
     DriverVer = $driverVer
     SysFiles = @($packageSys)
+    RuntimeFiles = @($requiredRuntimeFiles)
     InboxSysFiles = @($inboxSys)
     SourceArchiveSha256 = $ActualSha256
     SourceUrl = $Url

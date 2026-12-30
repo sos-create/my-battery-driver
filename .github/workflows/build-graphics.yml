@@ -17,6 +17,7 @@ on:
       - 'driver/Prepare-IntelCherryTrailGraphics.ps1'
       - 'driver/Install-IntelCherryTrailGraphics.ps1'
       - 'Graphics-Setup.iss.in'
+      - 'DisplayControl/**'
       - '.github/workflows/build-graphics.yml'
   workflow_dispatch:
 
