@@ -101,17 +101,23 @@ jobs:
           }
           $stdout = $outTask.GetAwaiter().GetResult()
           $stderr = $errTask.GetAwaiter().GetResult()
-          if ($proc.ExitCode -ne 0) {
-            throw ("Battery installer smoke test failed: " + $stdout + " " + $stderr)
-          }
           $log = Join-Path $env:ProgramData "UniversalBatteryManager\Logs\ACPI-Battery-Recovery.log"
-          if (!(Test-Path $log)) { throw "Installer log was not created: $log" }
-          $logText = Get-Content -LiteralPath $log -Raw
-          if ($logText -notmatch 'Finished\. Full log:') { throw "Installer did not reach its completion marker. Log: $logText" }
           $reportDir = Join-Path $env:GITHUB_WORKSPACE "vm-test"
           New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
-          Copy-Item -LiteralPath $log -Destination (Join-Path $reportDir "UBM-Installer-SmokeTest.txt") -Force
-          Write-Host $logText
+          if (Test-Path $log) {
+            $logText = Get-Content -LiteralPath $log -Raw
+            Copy-Item -LiteralPath $log -Destination (Join-Path $reportDir "UBM-Installer-SmokeTest.txt") -Force
+            Write-Host "Installer log:"
+            Write-Host $logText
+          } else {
+            Write-Host "Installer log was not created."
+          }
+          Write-Host ("Installer child exit code: " + $proc.ExitCode)
+          if ($stdout) { Write-Host $stdout }
+          if ($stderr) { Write-Host $stderr }
+          if ($proc.ExitCode -ne 0) { throw "Battery installer smoke test returned a non-zero exit code." }
+          if (!(Test-Path $log)) { throw "Installer log was not created: $log" }
+          if ($logText -notmatch 'Finished\. Full log:') { throw "Installer did not reach its completion marker." }
 
       - name: Test driver installation on GitHub Windows VM
         if: matrix.platform == 'x64'
