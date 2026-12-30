@@ -75,7 +75,7 @@ try {
             }
         }
         $packageDirectory = Split-Path -Parent $infPath
-        $catalogPath = Join-Path $packageDirectory ([string]$package.Catalog)
+        $catalogPath = Join-Path $PackageRoot ([string]$package.Catalog)
         if (!(Test-Path -LiteralPath $catalogPath -PathType Leaf)) {
             throw "Signed CAT file missing for $infPath"
         }

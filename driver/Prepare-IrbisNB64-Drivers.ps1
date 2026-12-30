@@ -97,7 +97,10 @@ foreach ($target in $targets) {
     }
 
     if ($null -eq $verifiedCatalog) {
-        throw "No valid vendor-signed CAT catalog containing $($selected.Name) and its SYS file(s) was found."
+        $message = "No valid vendor-signed CAT catalog containing $($selected.Name) and its SYS file(s) was found."
+        if ($target.Required) { throw $message }
+        Write-Warning ("Skipping optional package: " + $message)
+        continue
     }
 
     $packageDest = Join-Path $Destination $target.Name
@@ -123,7 +126,7 @@ foreach ($target in $targets) {
         Name = $target.Name
         Inf = $relativeInf
         OriginalInf = $selected.Name
-        Catalog = $verifiedCatalog.Name
+        Catalog = (Join-Path $target.Name ($verifiedCatalog.FullName.Substring($sourceDir.Length).TrimStart('\')))
         DriverVer = $driverVer
         Class = $class
         Provider = $provider
