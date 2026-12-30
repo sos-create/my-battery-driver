@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and package \${{ matrix.platform }}
+    name: Build and package ${{ matrix.platform }}
     runs-on: windows-2022
     strategy:
       fail-fast: false
@@ -64,13 +64,13 @@ jobs:
       - name: Build CLI and GUI
         shell: pwsh
         run: |
-          msbuild "$env:GITHUB_WORKSPACE\my-battery-driver.sln" /m /v:minimal /p:Configuration=Release /p:Platform=\${{ matrix.platform }}
+          msbuild "$env:GITHUB_WORKSPACE\my-battery-driver.sln" /m /v:minimal /p:Configuration=Release /p:Platform=${{ matrix.platform }}
           if ($LASTEXITCODE -ne 0) { throw "MSBuild failed: $LASTEXITCODE" }
 
       - name: Verify executable outputs
         shell: pwsh
         run: |
-          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
+          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts${{ matrix.platform }}\Release"
           foreach ($file in @("UniversalBatteryManager.exe", "UniversalBatteryManagerGUI.exe")) {
             $path = Join-Path $base $file
             if (!(Test-Path $path)) { throw "Missing build output: $path" }
@@ -80,7 +80,7 @@ jobs:
       - name: Smoke test applications
         shell: pwsh
         run: |
-          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts\${{ matrix.platform }}\Release"
+          $base = Join-Path $env:GITHUB_WORKSPACE "artifacts${{ matrix.platform }}\Release"
           & (Join-Path $base "UniversalBatteryManager.exe") --help
           if ($LASTEXITCODE -ne 0) { throw "CLI help smoke test failed" }
           & (Join-Path $base "UniversalBatteryManager.exe") --list-plans
@@ -101,20 +101,20 @@ jobs:
         shell: pwsh
         run: |
           $iss = Get-Content "UBM-Setup.iss.in" -Raw
-          $iss = $iss.Replace("@PLATFORM@", "\${{ matrix.platform }}")
+          $iss = $iss.Replace("@PLATFORM@", "${{ matrix.platform }}")
           Set-Content -Path "UBM-Setup.iss" -Value $iss -Encoding UTF8
 
           $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
           & $iscc "/O$env:GITHUB_WORKSPACE\dist" "$env:GITHUB_WORKSPACE\UBM-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
 
-          $setup = Join-Path $env:GITHUB_WORKSPACE "dist\UniversalBatteryManager-Setup-\${{ matrix.platform }}.exe"
+          $setup = Join-Path $env:GITHUB_WORKSPACE "dist\UniversalBatteryManager-Setup-${{ matrix.platform }}.exe"
           if (!(Test-Path $setup)) { throw "Setup.exe was not created: $setup" }
           Write-Host "Created installer: $setup"
 
       - name: Upload single-file installer
         uses: actions/upload-artifact@v4
         with:
-          name: UniversalBatteryManager-Setup-\${{ matrix.platform }}
-          path: dist/UniversalBatteryManager-Setup-\${{ matrix.platform }}.exe
+          name: UniversalBatteryManager-Setup-${{ matrix.platform }}
+          path: dist/UniversalBatteryManager-Setup-${{ matrix.platform }}.exe
           if-no-files-found: error
