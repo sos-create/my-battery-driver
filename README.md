@@ -1,30 +1,33 @@
 # Universal Battery Manager
 
-Windows 10 battery diagnostics, Windows power-plan control, and Intel Cherry Trail battery-controller driver integration.
+Windows 10 battery diagnostics and Windows power-plan control. The application reads power information exposed by Windows; it does not invent a hardware battery controller or bypass Windows driver-signature checks.
 
-## Actual driver payload
+## Battery driver installation
 
-The installer includes an Intel Battery Management Device driver package for the selected OS architecture (x86 or x64). The build downloads the package, checks that its INF matches ACPI\INT33FE, and verifies the Intel catalog signature and membership of IntelBatteryManagement.sys with Windows SDK SignTool. The build stops rather than packaging an unsigned or mismatched kernel driver.
+The optional Intel Battery Management package is a genuine Intel-signed OEM driver for the exact device ID ACPI\INT33FE. It is not a replacement for the Microsoft inbox ACPI Control Method Battery stack.
 
-At installation, the recovery script checks present Plug and Play hardware IDs. It installs the Intel package only when ACPI\INT33FE or ACPI\VEN_INT&DEV_33FE exists. It will not force-bind the driver to another device.
+The installer:
+- removes stale files from the previous Universal Battery Manager application folder before copying the new version;
+- preserves logs and rollback copies under %ProgramData%\UniversalBatteryManager;
+- checks only the Battery-class PnP devices and the exact ACPI\INT33FE instance, rather than crawling every PnP device;
+- backs up an already-installed third-party driver package for that exact device before updating it;
+- uses pnputil /add-driver /install and Windows' normal driver ranking/signature enforcement; it never uses /force;
+- limits the PnPUtil process run time and logs whether the Intel INF was actually bound after installation.
 
-## What this does not prove
+If ACPI\INT33FE is absent, the Intel package is skipped. The Microsoft inbox ACPI/battery drivers remain installed. This is intentional: forcing the Intel INF onto ACPI\PNP0C0A or an unrelated PMIC can break battery reporting or power management.
 
-Irbis NB64 uses an Intel Atom x5-Z8350 Cherry Trail platform, but that CPU identification alone does not prove the board exposes ACPI\INT33FE. The exact ID must appear in Device Manager / PnP inventory for the Intel driver to bind. If it is absent, the installer skips the Intel driver rather than guessing.
+## Battery reporting and power plans
 
-The Intel driver is an Intel-signed original driver, not a newly invented replacement binary. A custom driver for a different battery gauge or embedded controller requires the actual hardware IDs, I2C resources, and controller protocol.
+Windows' taskbar battery indicator and GetSystemPowerStatus rely on a working firmware ACPI battery device and the Windows battery class stack. A laptop that can run from battery is not, by itself, proof that firmware exposes charge telemetry to Windows. The installer cannot create missing ACPI _STA, _BIX, or _BST firmware methods.
 
-## ACPI battery
+The GUI reads the aggregate charge/AC state from Windows and can switch Windows power plans. It does not directly write charger or fuel-gauge registers.
 
-The standard Windows ACPI battery path still depends on firmware exposing a Control Method Battery device such as ACPI\PNP0C0A with working _STA, _BIX and _BST methods. The installer rescans devices and logs detected battery devices and Win32_Battery telemetry. It cannot create missing ACPI firmware objects or repair broken firmware methods.
+## Logs and rollback
 
-## Installer log
+- Installation log: %ProgramData%\UniversalBatteryManager\Logs\ACPI-Battery-Recovery.log
+- Driver backup: %ProgramData%\UniversalBatteryManager\Backup\
 
-%ProgramData%\UniversalBatteryManager\Logs\ACPI-Battery-Recovery.log
-
-## GUI
-
-Run UniversalBatteryManagerGUI.exe. It displays Windows aggregate battery status, battery-class PnP devices, individual telemetry exposed by the Windows Battery Class interface, and the active Windows power plan. Refresh is automatic every five seconds. Power buttons request the matching built-in Windows power scheme.
+Send the installation log if the Intel device is not found or Windows does not bind the Intel INF.
 
 ## Console commands
 
